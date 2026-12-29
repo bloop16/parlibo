@@ -1,0 +1,98 @@
+# Installation und Einrichtung
+
+## 1. Voraussetzungen
+
+- Linux-Server mit Docker und Docker Compose, etwa 1 GB freiem Arbeitsspeicher sowie ausreichend Speicherplatz. Das Image enthält LibreOffice und Poppler; der erste Build kann dauern.
+- Eine lokale IP-Adresse des Servers, z. B. `192.168.0.99`.
+- Für die KI ein eigener API-Schlüssel von Claude oder OpenAI. Für OpenAI-Spracherkennung ist zusätzlich ein OpenAI-Schlüssel nötig. Alternativ können Gerätestimmen und eigene Sprachdienste verwendet werden.
+- Für iPhone/iPad und den sicheren Betrieb: eine vertrauenswürdige HTTPS-Adresse. Diese Anleitung richtet weder eine Domain noch HTTPS automatisch ein.
+
+## 2. Konfiguration und Start
+
+Im Projektordner:
+
+```bash
+test -e .env || cp .env.example .env
+chmod 600 .env
+nano .env
+```
+
+Eine bereits vorhandene `.env` bleibt dabei erhalten. In `.env` setzen:
+
+1. `ADMIN_PIN`: eine einmalige Server-PIN mit mindestens acht Zeichen. Sie wird für die erste Einrichtung und gegebenenfalls die lokale Wiederherstellung benötigt.
+2. `MASTER_KEY`: einen zufälligen, dauerhaft unveränderten Schlüssel. Erzeuge ihn z. B. mit `openssl rand -hex 32` und übertrage das Ergebnis in die Datei.
+3. `ADMIN_BIND_ADDRESS`: für den Zugriff im Heimnetz die **lokale IP des Servers** eintragen, z. B. `192.168.0.99`. Der Standard `127.0.0.1` erlaubt den Zugriff nur direkt am Server bzw. über einen SSH-Tunnel.
+4. `PUBLIC_ORIGIN`: zunächst leer lassen. Wenn später eine öffentliche HTTPS-Adresse eingerichtet ist, diese ohne abschließenden Schrägstrich eintragen, z. B. `https://sprachhelfer.example`. Sie wird für App-Links und QR-Codes verwendet.
+
+PIN, Schlüssel und Passwörter nicht weitergeben oder ins Repository einchecken. Insbesondere `MASTER_KEY` nach der Einrichtung nicht ändern. Die Datei `.env` und das Datenvolume sicher und getrennt sichern.
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail=50 sprachhelfer
+```
+
+Die App ist jetzt unter `http://<server-ip>:8080/` erreichbar, die Verwaltung unter `http://<server-ip>:8081/admin`. Bei der Standardbindung `127.0.0.1` ist die Verwaltung nur am Server selbst erreichbar. Ein Neustart des Servers startet den Container normalerweise automatisch.
+
+**Achtung:** HTTP ist unverschlüsselt, auch im Heimnetz. Beim Testen keine produktiven Zugangsdaten oder vertraulichen Inhalte verwenden. Für das iPhone-Mikrofon und einen sicheren Betrieb zuerst HTTPS bzw. einen sicheren Tunnel einrichten.
+
+## 3. Administratorkonto
+
+1. Die Verwaltungsseite auf Port 8081 öffnen und mit der in `.env` gesetzten `ADMIN_PIN` anmelden.
+2. Benutzername oder E-Mail und ein Passwort mit mindestens zwölf Zeichen eingeben. Es gibt keine Pflicht zu Sonderzeichen oder Zahlen; verwende trotzdem ein einzigartiges, schwer zu erratendes Passwort.
+3. Nach dem Anlegen funktioniert die PIN nicht mehr zur Anmeldung. Bereits gekoppelte Geräte werden abgemeldet und müssen erneut gekoppelt werden. Gespräche, Dateien und Einstellungen bleiben erhalten.
+4. Unter **Administratorkonto ändern** lassen sich Benutzername und Passwort mit dem aktuellen Passwort ändern. Andere Admin-Sitzungen werden dadurch abgemeldet. Die Sitzung endet nach 30 Minuten; **Abmelden** beendet sie sofort.
+5. Nach fünf falschen Anmeldeversuchen wird die Anmeldung für fünf Minuten gesperrt. Die Sperre gilt für alle Benutzer zusammen und bleibt auch nach einem Neustart bestehen.
+
+## 4. KI, Sprache und Geräte
+
+1. In der Verwaltung Anbieter, Modell und API-Schlüssel eintragen; **Speichern** und **Verbindung testen** wählen.
+2. Für Briefe Namen und Absender hinterlegen. Optional ein E-Mail-Postfach mit IMAP und SMTP einrichten. OAuth-only-Postfächer werden nicht unterstützt; falls angeboten, ein App-Passwort verwenden.
+3. Bei **Geräte** einen QR-Code erstellen und mit dem iPhone oder iPad scannen. Der Code ist einmalig und 15 Minuten gültig. Für jedes Gerät einen neuen Code erzeugen.
+4. Bei Bedarf **Alle Geräte abmelden** wählen. Bereits gespeicherte Gespräche und Dateien bleiben erhalten.
+
+Solange `PUBLIC_ORIGIN` leer ist, verwendet der QR-Code die Hostadresse der Verwaltungsseite und den App-Port 8080. Steht dort später eine HTTPS-Adresse, verwendet er diese. Nach Änderungen an `.env` den Container mit `docker compose up -d` neu erstellen.
+
+Für iPhone/iPad die Mikrofonberechtigung erteilen und HTTPS verwenden. Bei **Teilen > Zum Home-Bildschirm** gegebenenfalls **„Als Web-App öffnen“ ausschalten**. Für längere Spracheingaben kann OpenAI oder ein eigener mehrsprachiger Whisper-Dienst zuverlässiger sein als die geräteeigene Erkennung.
+
+## 5. Netzwerk und HTTPS
+
+- Port **8081 ist ausschließlich für die Verwaltung**; auf App-Port 8080 werden weder `/admin` noch die Verwaltungs-API bereitgestellt.
+- Den Verwaltungsport **nicht im Router weiterleiten und nicht über einen öffentlichen Reverse Proxy veröffentlichen**. Eine Bindung an die lokale IP allein beweist keine Sicherheit gegen weitergeleitete oder geroutete Zugriffe. Router, Host-Firewall und Docker-Netzwerke kontrollieren; Docker-Portfreigaben können übliche Firewall-Regeln umgehen. Nur vertrauenswürdigen LAN- bzw. VPN-Geräten Zugriff erlauben.
+- Für einen späteren externen App-Zugang nur Port 8080 hinter einem korrekt eingerichteten HTTPS-Reverse-Proxy betreiben. Der Proxy muss `Host` erhalten und `X-Forwarded-Proto` selbst setzen sowie von außen mitgelieferte Forwarding-Header entfernen. Direkten Zugriff auf Port 8080 am Host auf vertrauenswürdige Quellen bzw. den Proxy beschränken.
+- Ein gültiges Zertifikat, sichere Proxy- und Routerkonfiguration sowie eine unabhängige Sicherheitsprüfung sind erforderlich. Die App besitzt keine Mehrfaktor-Authentifizierung; ein offener Internetbetrieb ist nicht allein durch diese Anleitung abgesichert. Bis dahin LAN oder VPN verwenden.
+- Das Tageslimit wird im Arbeitsspeicher gezählt und nach einem Neustart zurückgesetzt. Zusätzlich ein Ausgabenlimit beim KI-Anbieter setzen.
+
+## 6. Backup und Updates
+
+Das Docker-Volume `daten` enthält Einstellungen, Gespräche und Dateien. Einstellungen und Gespräche sind verschlüsselt; Dateien und Teile ihrer Metadaten liegen unverschlüsselt vor. Sichere das Volume und separat den `MASTER_KEY` aus `.env` an geschützten Orten. Ohne den ursprünglichen Schlüssel lassen sich die verschlüsselten Daten nicht wiederherstellen.
+
+Für Updates vorher ein geprüftes Backup erstellen, anschließend:
+
+```bash
+git pull --ff-only
+docker compose up -d --build
+docker compose ps
+```
+
+`docker compose down -v` nicht verwenden: `-v` löscht das Datenvolume. `.env` bei Updates nicht durch `.env.example` ersetzen.
+
+## 7. Zugang wiederherstellen
+
+Nur eine Person mit Server- und Docker-Zugriff kann das Konto zurücksetzen. Der Dienst muss währenddessen gestoppt sein, damit keine parallel laufende Instanz die Konfiguration überschreibt:
+
+```bash
+docker compose stop sprachhelfer
+docker compose run --rm --no-deps sprachhelfer node lib/reset-admin.js
+docker compose up -d
+```
+
+Danach `/admin` auf Port 8081 öffnen, die aktuelle `ADMIN_PIN` aus `.env` verwenden und ein neues Administratorkonto anlegen. Alle Geräte müssen erneut gekoppelt werden. Gespräche, Dateien, API-Schlüssel und der unveränderte `MASTER_KEY` bleiben erhalten. Ist nur die PIN verloren, kann sie in `.env` vor dem Neustart neu gesetzt werden. Ist der `MASTER_KEY` verloren, hilft dieser Vorgang nicht.
+
+## 8. Häufige Probleme
+
+- **Verwaltung nicht erreichbar:** `docker compose ps` prüfen; `ADMIN_BIND_ADDRESS` muss eine IP des Servers sein. Nach einer Änderung `docker compose up -d` ausführen. Für Zugriff über das Netzwerk darf nicht `127.0.0.1` gesetzt sein.
+- **Mikrofon auf dem iPhone funktioniert nicht:** vertrauenswürdiges HTTPS verwenden, Mikrofonberechtigung prüfen und die Seite nach Freigabe neu öffnen.
+- **QR-Code zeigt die falsche Adresse:** `PUBLIC_ORIGIN` in `.env` prüfen und den Container neu erstellen. Kein Pfad und kein abschließender Schrägstrich.
+- **Anmeldung gesperrt:** fünf Minuten warten; ein Neustart verkürzt die Sperre nicht.
+- **Container startet nicht / Konfiguration nicht lesbar:** Compose-Logs prüfen. Den ursprünglichen `MASTER_KEY` verwenden; keine Volumes löschen.

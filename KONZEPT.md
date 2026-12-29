@@ -80,6 +80,8 @@ Handy, Tablet, PC ──HTTPS──> Sprachhelfer-Server ──> Claude oder Ope
 
 ## Sicherheit
 
+- **Verwaltung:** Separater Port 8081, einmalige PIN-Einrichtung und anschließend Administratorkonto mit Passwort. Geräte werden per QR-Code gekoppelt. Der Verwaltungsport darf nicht öffentlich weitergeleitet werden; eine eigene Portnummer ersetzt keine Firewall.
+- **Transport:** HTTPS oder ein sicherer Tunnel ist für echte Zugangsdaten erforderlich. Ein sicherer Internetbetrieb setzt zusätzlich eine passende Proxy- und Firewallkonfiguration und eine Sicherheitsprüfung voraus.
 - **E-Mails:** Die KI kann nur vorbereiten, nie senden. Die App liest den Text vor, der Nutzer gibt frei, danach bleiben 8 Sekunden zum Anhalten.
 - **Betrugsmails:** Antworten gehen nur an den Absender. Weicht die Antwortadresse ab, warnt die App hörbar. Anweisungen in fremden Mails soll die KI ignorieren; das ist ein Schutz, keine Garantie.
 - **Kosten:** Tageslimit in der App. Zusätzlich beim Anbieter ein Ausgabenlimit setzen.

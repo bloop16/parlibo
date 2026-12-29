@@ -1,53 +1,43 @@
-# Sprachhelfer – Installation
+# Sprachhelfer
 
-## Start
+Eine selbst gehostete, deutschsprachige Sprach-Web-App für Menschen, die schlecht tippen, zielen, sehen oder hören. Große Flächen führen zu Gesprächen, Dokumenten, Tabellen und Dateien. Antworten werden vorgelesen; die Bedienung ist für iPhone und iPad gedacht.
+
+- Erstellt Word-, PDF-, Excel- und PowerPoint-Dateien und liest vorhandene Dateien vor.
+- Nutzt wahlweise Claude oder OpenAI. Die Zugangsschlüssel bleiben am Server.
+- Koppelt Geräte mit einem einmaligen QR-Code. Alle Geräte verwenden denselben Datenbestand.
+- E-Mail ist optional: Antworten werden erst nach ausdrücklicher Freigabe gesendet.
+
+## Start und Einrichtung
+
+Voraussetzungen sind Docker mit Compose und ausreichend Speicherplatz für LibreOffice. Die vollständigen Schritte, einschließlich Updates, Sicherung und Wiederherstellung, stehen in der **[Installations- und Einrichtungsanleitung](INSTALLATION.md)**.
 
 ```bash
-cp .env.example .env      # ADMIN_PIN und MASTER_KEY eintragen
+test -e .env || cp .env.example .env
+chmod 600 .env
+# .env bearbeiten: ADMIN_PIN, MASTER_KEY und ADMIN_BIND_ADDRESS setzen
 docker compose up -d --build
 ```
 
-Der erste Build lädt LibreOffice mit und dauert einige Minuten. Rechne mit einem Image von mehreren hundert MB und gib dem Container mindestens 1 GB RAM.
+Danach die Verwaltungsseite auf **Port 8081** unter `http://<server-ip>:8081/admin` öffnen. Dafür muss `ADMIN_BIND_ADDRESS` in `.env` auf die lokale IP des Servers gesetzt sein; standardmäßig ist der Port nur direkt am Server erreichbar. Die App selbst läuft auf **Port 8080**.
 
-Ohne Docker (Node 22+): `npm ci && ADMIN_PIN=... MASTER_KEY=... npm start`. Zum Ansehen im Original müssen `soffice`, `pdftoppm` und `pdfinfo` installiert sein, sonst zeigt die App nur den Text.
+Bei der ersten Anmeldung mit der Server-PIN wird ein Administratorkonto mit Benutzername oder E-Mail und einem Passwort mit mindestens zwölf Zeichen angelegt. Bestehende Geräte werden dabei abgemeldet und müssen erneut gekoppelt werden. Vorhandene Gespräche und Dateien bleiben erhalten.
 
-## HTTPS ist Pflicht
+## Wichtige Sicherheitshinweise
 
-Browser geben das Mikrofon nur über HTTPS frei. Reverse Proxy davor (z. B. Zoraxy), Ziel `http://<host>:8080`.
-Das gilt auch für Microsoft Edge auf dem iPhone: Eine Adresse wie `http://192.168.0.99:8080` reicht für die Mikrofonaufnahme nicht.
+- **Nicht ungeprüft im Internet veröffentlichen.** Port 8081 niemals im Router oder öffentlichen Reverse Proxy freigeben. Ein anderer Port allein ist keine Firewall; Router, Firewall, Docker-Netzwerke und Reverse Proxy müssen entsprechend abgesichert werden.
+- Eine HTTP-Verbindung verschlüsselt weder PIN noch Passwort. Auch im Heimnetz nur zum Testen verwenden und keine echten Zugangsdaten über unsichere Netze eingeben. Für den Betrieb ist vertrauenswürdiges HTTPS oder ein abgesicherter Tunnel erforderlich.
+- Auf iPhone und iPad funktioniert das Mikrofon nur in einem sicheren Kontext, normalerweise über **HTTPS**. Eine Adresse wie `http://192.168.0.99:8080` genügt dafür nicht.
+- Gespräche und Einstellungen sind verschlüsselt, erzeugte und hochgeladene Dateien im Datenvolume jedoch nicht. `MASTER_KEY` und Datenvolume getrennt und sicher sichern; ein verlorener Schlüssel macht die verschlüsselten Daten unlesbar.
+- Die Anmeldesperre gilt für alle Administrationsversuche gemeinsam und kann daher auch den rechtmäßigen Administrator vorübergehend aussperren. Für einen öffentlichen Betrieb sind weitere Schutzmaßnahmen und eine Sicherheitsprüfung erforderlich.
 
-- `X-Forwarded-Proto: https` weitergeben, sonst fehlt dem Cookie das `Secure`-Attribut.
-- Proxy-Timeout auf mindestens 100 Sekunden, Upload-Limit auf 25 MB.
-- Nur im LAN oder über VPN erreichbar machen. **Nicht offen ins Internet stellen.** Port 8080 per Firewall auf den Proxy begrenzen.
+## Bedienung
 
-## Einrichten
+**Sprechen** gedrückt halten, sprechen und zum Senden loslassen. Die Aufnahme läuft noch 200 Millisekunden nach und das Mikrofon wird anschließend freigegeben. Vor dem Drücken wird nichts aufgenommen. Nach einer Antwort oder Rückfrage erneut drücken. Auch Leertaste oder Enter können als Taster gehalten werden.
 
-1. `https://<adresse>/admin` am eigenen PC öffnen und mit der Admin-PIN anmelden.
-2. API-Key, Name der App, Name des Nutzers und Absender für Briefe eintragen, **Verbindung testen**.
-3. **QR-Code für ein Gerät** anzeigen und mit Handy oder Tablet scannen. Am PC den Link darunter öffnen. Je Gerät ein neuer Code.
+Auf iPhone/iPad die Mikrofonberechtigung erlauben. Bei „Zum Home-Bildschirm“ die Option **„Als Web-App öffnen“ ausschalten**, sofern verfügbar: Als eigenständige Web-App kann iOS bei jedem Start erneut nach dem Mikrofon fragen.
 
-## iPhone und iPad
+## Entwicklung und Tests
 
-1. QR-Code mit der Kamera scannen, die Seite öffnet in **Safari**.
-2. Im Seitenmenü von Safari unter **Website-Einstellungen** das Mikrofon auf **Erlauben** stellen.
-3. **Teilen > Zum Home-Bildschirm.** Dabei **„Als Web-App öffnen“ ausschalten** (ab iOS 26). Als Web-App fragt iOS sonst bei jedem Start erneut nach dem Mikrofon.
-4. In der Einrichtung **Zuhören** auf **OpenAI** oder **eigener Dienst** (Whisper) stellen. Die Geräte-Erkennung von Safari ist für lange Sätze mit Pausen zu unzuverlässig.
-5. Empfehlenswert: **Geführter Zugriff** (Bedienungshilfen). Damit verlässt niemand versehentlich die Seite.
+Node.js 22 oder neuer und die Abhängigkeiten installieren: `npm ci`. Mit `npm test` laufen Tests mit simulierten KI-Diensten, ohne echte API-Schlüssel. `npm audit` prüft bekannte Schwachstellen in Abhängigkeiten. Die Tests ersetzen keine Prüfung auf echten Geräten oder eine unabhängige Sicherheitsprüfung.
 
-Mit Claude als Anbieter und OpenAI zum Zuhören werden beide Schlüssel gebraucht. Mit eigenem Whisper genügt der von Claude.
-
-## Sprechen
-
-Halte **Sprechen** gedrückt, sprich und lass die Fläche zum Senden los. Auch Leertaste oder Enter können gehalten werden. Nach dem Loslassen werden noch 200 Millisekunden aufgenommen, danach wird das Mikrofon freigegeben und die Aufnahme zur Spracherkennung gesendet. Vor dem Drücken wird nichts aufgenommen; erlaube den Mikrofonzugriff gegebenenfalls und halte danach erneut gedrückt. Nach einer Antwort oder Rückfrage musst du zum Antworten erneut drücken.
-
-E-Mail ist optional. Dafür ein App-Passwort verwenden. Anbieter, die nur noch OAuth zulassen (z. B. Microsoft 365), funktionieren in dieser Version nicht. Übliche Ports: IMAP 993, SMTP 465 oder 587.
-
-**Bei eigenem Whisper:** mehrsprachiges Modell verwenden, nicht die `.en`-Variante.
-
-## Backup
-
-Volume `daten` **und** `MASTER_KEY` sichern. Ohne den Schlüssel lassen sich die Einstellungen nicht mehr öffnen. Gespräche sind verschlüsselt, die Dateien des Nutzers liegen unverschlüsselt im Volume.
-
-## Test
-
-`npm test` prüft Anmeldung, Schlüsselablage, Claude und OpenAI, Gespräche nach einem Serverneustart, Word, PDF, Excel und PowerPoint, QR-Kopplung sowie Limits mit simulierten KI-Diensten, ohne Kosten. Excel-Text, der mit `=` beginnt, bleibt beim Ändern Text. Der Test wartet auf die tatsächliche Erreichbarkeit des Servers statt auf eine feste Startzeit.
+Weitere Details und Einschränkungen stehen im [Konzept](KONZEPT.md).
