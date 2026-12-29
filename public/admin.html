@@ -1,0 +1,23 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sprachhelfer – Einrichtung</title><link rel="stylesheet" href="admin.css"><link rel="icon" href="icon.svg"></head><body>
+<main><h1>Einrichtung</h1><p>Für die Betreuungsperson. Der Nutzer sieht diese Seite nie.</p>
+<form id="login"><label>Admin-PIN<input type="password" name="pin" autocomplete="current-password" required></label><button>Anmelden</button></form>
+<form id="cfg" hidden autocomplete="off">
+<fieldset><legend>KI und API-Schlüssel</legend>
+<label>Anbieter<select name="provider"><option value="anthropic">Claude</option><option value="openai">OpenAI</option></select></label>
+<label>Claude-Schlüssel<input type="password" name="anthropicKey" autocomplete="new-password"></label><label>Claude-Modell<input name="anthropicModel"></label>
+<label>OpenAI-Schlüssel<input type="password" name="openaiKey" autocomplete="new-password"></label><label>OpenAI-Modell<input name="openaiModel"></label>
+<label>Anfragen pro Tag, höchstens<input type="number" name="dailyLimit" min="1" max="5000"></label></fieldset>
+<fieldset><legend>Sprache</legend>
+<label>Zuhören<select name="stt"><option value="device">Gerät (ohne eigenen Schlüssel)</option><option value="openai">OpenAI (genauer, braucht OpenAI-Schlüssel)</option><option value="custom">Eigener Dienst, z. B. Whisper</option></select></label>
+<label>Adresse eigener Dienst<input name="sttUrl" placeholder="http://whisper:8000/v1/audio/transcriptions"></label><label>Modellname<input name="sttModel"></label>
+<label>Vorlesen<select name="tts"><option value="device">Stimme des Geräts</option><option value="custom">Eigener Dienst, z. B. Piper</option></select></label>
+<label>Adresse eigener Dienst<input name="ttsUrl" placeholder="http://piper:8000/v1/audio/speech"></label><label>Modellname<input name="ttsModel"></label><label>Stimme<input name="ttsVoice"></label>
+<label>Pause, bis die Aufnahme endet (Sekunden)<input type="number" name="silence" min="1" max="10" step="0.5"></label><label>Sprechtempo (1 = normal)<input type="number" name="rate" min="0.5" max="1.6" step="0.05"></label>
+<label class="check"><input type="checkbox" name="captions">Gesprochenen Satz groß anzeigen (für Hörbehinderte)</label></fieldset>
+<fieldset><legend>Person</legend>
+<label>Name der App<input name="appName"></label><label>Name des Nutzers<input name="userName"></label><label>Absender für Briefe (Name, Straße, Ort)<textarea name="sender" rows="3"></textarea></label><label>Ort für die Datumszeile<input name="place"></label></fieldset>
+<fieldset><legend>E-Mail (optional)</legend><p>Leer lassen, dann erscheint kein E-Mail-Feld.</p><label>E-Mail-Benutzername<input name="mailUser"></label><label>E-Mail-Passwort (am besten App-Passwort)<input type="password" name="mailPass" autocomplete="new-password"></label><label>Absenderadresse<input name="mailFrom"></label>
+<label>IMAP-Server<input name="imapHost"></label><label>IMAP-Port<input type="number" name="imapPort"></label><label>SMTP-Server<input name="smtpHost"></label><label>SMTP-Port<input type="number" name="smtpPort"></label></fieldset>
+<div class="bar"><button>Speichern</button><button type="button" id="test">Verbindung testen</button></div>
+<fieldset><legend>Geräte</legend><p id="dev"></p><div class="bar"><button type="button" id="invite">QR-Code für ein Gerät</button><button type="button" id="pair">Dieses Gerät koppeln</button><button type="button" id="unpair" class="warn">Alle Geräte abmelden</button><button type="button" id="forget" class="warn">Alle Gespräche löschen</button></div><div id="qr" hidden><img alt="QR-Code zum Koppeln" width="280" height="280"><p>Mit der Kamera des Geräts scannen. Gilt 15 Minuten und nur für ein Gerät.</p><p id="link"></p></div></fieldset>
+<p><a href="/">Zum Sprachhelfer</a></p></form><p id="msg" role="status"></p></main><script type="module" src="admin.js"></script></body></html>

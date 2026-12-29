@@ -1,0 +1,47 @@
+// Ablauftest ohne echte Schlüssel: simuliert Claude und OpenAI. Aufruf: npm test
+import http from 'node:http'; import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict';
+const seen = [], table = { name: 'Einkauf', columns: [{ name: 'Artikel', type: 'text' }, { name: 'Menge', type: 'number' }, { name: 'Preis', type: 'currency' }, { name: 'Gesamt', type: 'currency', sum: true, calc: { op: 'multiply', of: ['Menge', 'Preis'] } }], rows: [['Brot', 2, 3.9, null], ['=1+1', 3, '1,10', null]] };
+const pdf = { name: 'Brief', format: 'both', letter: { recipient: 'Gemeinde Musterdorf\nHauptstraße 1\n6800 Musterdorf', subject: 'Parkplatz vor dem Haus' }, blocks: [{ type: 'heading', text: 'Größe & Übung' }, { type: 'paragraph', text: 'Sehr geehrte Damen und Herren, vor meinem Haus ist der Gehsteig kaputt. '.repeat(3) }, { type: 'list', items: ['Eins', 'Zwei'] }] };
+const mock = http.createServer(async (q, r) => {
+  let s = ''; for await (const c of q) s += c; r.setHeader('content-type', 'application/json');
+  if (q.url.includes('transcriptions')) { seen.push(s); return r.end('{"text":"Mach mir eine Tabelle"}'); }
+  const b = JSON.parse(s); seen.push(b); const cl = q.url === '/v1/messages', L = (b.messages || b.input).at(-1), res = cl ? L.content?.[0]?.type === 'tool_result' && L.content[0].content : L.type === 'function_call_output' && L.output;
+  const t = res ? '' : cl ? L.content[0].text : L.content, call = /Tabelle/.test(t) ? ['create_table', table] : /PDF/.test(t) ? ['create_document', pdf] : null, say = res ? 'Fertig: ' + res : 'Hallo.';
+  r.end(JSON.stringify(cl ? { stop_reason: 'x', content: call ? [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'tool_use', id: 't1', name: call[0], input: call[1] }] : [{ type: 'text', text: say }] }
+    : { status: 'completed', output: call ? [{ type: 'reasoning', id: 'r1', encrypted_content: 'e' }, { type: 'function_call', call_id: 'c1', name: call[0], arguments: JSON.stringify(call[1]) }] : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: say }] }] }));
+}).listen(18099);
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-')), U = 'http://127.0.0.1:18098';
+const boot = () => spawn('node', ['server.js'], { stdio: 'inherit', env: { ...process.env, PORT: 18098, DATA_DIR: dir, ADMIN_PIN: 'test-pin-1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:18099', OPENAI_BASE_URL: 'http://127.0.0.1:18099' } });
+let p = boot(), ck = ''; const call = async (u, b, h = {}) => { const r = await fetch(U + u, b === undefined ? { headers: { cookie: ck } } : { method: 'POST', headers: { cookie: ck, ...h }, body: b instanceof Uint8Array ? b : JSON.stringify(b) }); for (const c of r.headers.getSetCookie()) { const kv = c.split(';')[0]; ck = [...ck.split('; ').filter(x => x && !x.startsWith(kv.split('=')[0] + '=')), kv].join('; '); } return r; };
+const say = async (text, o = {}) => { const r = await call('/api/chat', { text, ...o }); if (r.status !== 200) return { status: r.status }; const { id } = await r.json(); for (;;) { const v = await (await call('/api/chat?id=' + id)).json(); if (!v.busy) return { status: 200, id, v, ...v.result }; await new Promise(r => setTimeout(r, 40)); } };
+try {
+  await new Promise(r => setTimeout(r, 1500));
+  assert.equal((await call('/api/state')).status, 401); assert.equal((await call('/api/admin/config')).status, 401); assert.equal((await call('/api/admin/login', { pin: 'x' })).status, 403);
+  await call('/api/admin/login', { pin: 'test-pin-1' }); await call('/api/admin/config', { anthropicKey: 'sk-geheim-1234', openaiKey: 'sk-oai-5678', stt: 'openai', userName: 'Hans Muster', sender: 'Hans Muster\nGartenweg 3\n6800 Musterdorf', place: 'Musterdorf' });
+  const c = await (await call('/api/admin/config')).text(); assert(!c.includes('geheim')); assert(!fs.readFileSync(path.join(dir, 'config.enc')).includes('geheim'));
+  await call('/api/admin/pair', {}); assert.equal((await call('/api/state')).status, 200);
+  for (const provider of ['anthropic', 'openai']) {
+    await call('/api/admin/config', { provider });
+    const t = await say('Tabelle bitte', { kind: 'table', think: true }); assert.equal(t.files[0].name, 'Einkauf.xlsx'); assert.match(t.say, /11\.1/);
+    const main = seen.filter(b => b.tools).at(-1), raw = JSON.stringify(main); assert.equal((main.output_config || main.reasoning).effort, 'high'); assert(raw.includes(provider === 'openai' ? 'encrypted_content' : 'signature'), 'Denkblöcke gehen zurück');
+    const d = await say('PDF bitte', { chat: t.id, think: false }); assert(d.files?.length, JSON.stringify(d)); assert.deepEqual(d.files.map(f => f.ext), ['docx', 'pdf']);
+    fs.writeFileSync(path.join(dir, 'a.xlsx'), Buffer.from(await (await call('/files/' + t.files[0].id)).arrayBuffer())); fs.writeFileSync(path.join(dir, 'a.docx'), Buffer.from(await (await call('/files/' + d.files[0].id)).arrayBuffer())); fs.writeFileSync(path.join(dir, 'a.pdf'), Buffer.from(await (await call('/files/' + d.files[1].id)).arrayBuffer()));
+  }
+  // Anbieterwechsel im selben Gespräch, zweites Gespräch getrennt, Neustart
+  let l = await (await call('/api/chats')).json(); assert.equal(l.length, 2); const id = l[0].id;
+  await call('/api/admin/config', { provider: 'anthropic' }); const w = await say('Hallo', { chat: id }); assert(w.say, JSON.stringify(w)); assert.equal(w.v.files.length, 3);
+  const neu = await say('Hallo'); assert.equal(seen.filter(b => b.tools).at(-1).messages.length, 1, 'neues Gespräch kennt das alte nicht');
+  assert.equal((await Promise.all([call('/api/chat', { text: 'a', chat: id }), call('/api/chat', { text: 'b', chat: id })])).map(r => r.status).sort().join(), '200,409');
+  await new Promise(r => setTimeout(r, 400)); p.kill(); await new Promise(r => setTimeout(r, 400)); p = boot(); await new Promise(r => setTimeout(r, 1500));
+  l = await (await call('/api/chats')).json(); assert.equal(l.length, 3); assert(l.every(c => c.title && !c.busy)); assert(!fs.readFileSync(path.join(dir, 'chats', id + '.enc')).includes('Tabelle'));
+  await call('/api/chat/delete', { id: neu.id }); assert.equal((await call('/api/chat?id=' + neu.id)).status, 404); await call('/api/admin/login', { pin: 'test-pin-1' });
+  assert.equal((await (await call('/api/stt', new Uint8Array(10), { 'content-type': 'audio/webm' })).json()).text, 'Mach mir eine Tabelle'); assert(seen.at(-1).includes('gpt-transcribe'));
+  const up = await (await call('/api/files', new Uint8Array(fs.readFileSync(path.join(dir, 'a.pdf'))), { 'x-name': encodeURIComponent('Größe.pdf') })).json(); assert.equal(up.name, 'Größe.pdf');
+  assert.equal((await call('/api/files', new Uint8Array(1), { 'x-name': 'x.exe' })).status, 415);
+  assert.equal((await call('/api/confirm', { id: 'x', yes: true })).status, 410); assert.equal((await call('/..%2fserver.js')).status, 404);
+  const inv = await (await call('/api/admin/invite', { origin: 'http://x.test' })).json(), code = inv.url.split('#')[1], alt = ck; ck = ''; assert(inv.svg.includes('<svg'));
+  assert.equal((await call('/api/pair', { code })).status, 200); assert.equal((await call('/api/state')).status, 200); assert.equal((await call('/api/pair', { code })).status, 410); ck = alt;
+  await call('/api/admin/config', { dailyLimit: 1 }); assert.equal((await say('Hallo')).status, 429);
+  ck = ''; assert.equal((await call('/files/' + up.id)).status, 401);
+  console.log('Alle Prüfungen bestanden.', dir);
+} finally { p.kill(); mock.close(); }
