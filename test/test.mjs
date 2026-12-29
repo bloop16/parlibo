@@ -1,5 +1,5 @@
 // Ablauftest ohne echte Schlüssel: simuliert Claude und OpenAI. Aufruf: npm test
-import http from 'node:http'; import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict'; import JSZip from 'jszip'; import ExcelJS from 'exceljs';
+import http from 'node:http'; import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict'; import JSZip from 'jszip'; import ExcelJS from 'exceljs';
 const seen = [], table = { name: 'Einkauf', columns: [{ name: 'Artikel', type: 'text' }, { name: 'Menge', type: 'number' }, { name: 'Preis', type: 'currency' }, { name: 'Gesamt', type: 'currency', sum: true, calc: { op: 'multiply', of: ['Menge', 'Preis'] } }], rows: [['Brot', 2, 3.9, null], ['=1+1', 3, '1,10', null]] };
 const pdf = { name: 'Brief', format: 'both', letter: { recipient: 'Gemeinde Musterdorf\nHauptstraße 1\n6800 Musterdorf', subject: 'Parkplatz vor dem Haus' }, blocks: [{ type: 'heading', text: 'Größe & Übung' }, { type: 'paragraph', text: 'Sehr geehrte Damen und Herren, vor meinem Haus ist der Gehsteig kaputt. '.repeat(3) }, { type: 'list', items: ['Eins', 'Zwei'] }] };
 const presentation = { name: 'Garten', title: 'Mein Garten', slides: [{ title: 'Pflanzen', points: ['Kräuter', 'Gemüse'], notes: 'Im Frühling setzen.' }] };
@@ -13,9 +13,12 @@ const mock = http.createServer(async (q, r) => {
   r.end(JSON.stringify(cl ? { stop_reason: 'x', content: call ? [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'tool_use', id: 't1', name: call[0], input: call[1] }] : [{ type: 'text', text: say }] }
     : { status: 'completed', output: call ? [{ type: 'reasoning', id: 'r1', encrypted_content: 'e' }, { type: 'function_call', call_id: 'c1', name: call[0], arguments: JSON.stringify(call[1]) }] : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: say }] }] }));
 }).listen(18099);
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-')), U = 'http://127.0.0.1:18098';
-const boot = () => spawn('node', ['server.js'], { stdio: 'inherit', env: { ...process.env, PORT: 18098, DATA_DIR: dir, ADMIN_PIN: 'test-pin-1', ANTHROPIC_BASE_URL: 'http://127.0.0.1:18099', OPENAI_BASE_URL: 'http://127.0.0.1:18099' } });
-let p = boot(), ck = ''; const call = async (u, b, h = {}) => { const r = await fetch(U + u, b === undefined ? { headers: { cookie: ck } } : { method: 'POST', headers: { cookie: ck, ...h }, body: b instanceof Uint8Array ? b : JSON.stringify(b) }); for (const c of r.headers.getSetCookie()) { const kv = c.split(';')[0]; ck = [...ck.split('; ').filter(x => x && !x.startsWith(kv.split('=')[0] + '=')), kv].join('; '); } return r; };
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sh-')), U = 'http://127.0.0.1:18098', A = 'http://127.0.0.1:18097';
+const env = { ...process.env, PORT: 18098, ADMIN_PORT: 18097, DATA_DIR: dir, ADMIN_PIN: 'test-pin-1', MASTER_KEY: 'test-master-key-not-for-production', PUBLIC_ORIGIN: U, ANTHROPIC_BASE_URL: 'http://127.0.0.1:18099', OPENAI_BASE_URL: 'http://127.0.0.1:18099' };
+const seed = spawnSync(process.execPath, ['--input-type=module', '-e', "import crypto from 'node:crypto'; import { cfg, saveCfg } from './lib/store.js'; cfg.devices.push(crypto.createHash('sha256').update('old-device').digest('hex')); saveCfg();"], { env, encoding: 'utf8' }); assert.equal(seed.status, 0, seed.stderr);
+const boot = () => spawn(process.execPath, ['server.js'], { stdio: 'inherit', env });
+let p = boot(), ck = 'geraet=old-device; admin=legacy-cookie'; const call = async (u, b, h = {}) => { const r = await fetch((u.startsWith('/api/admin/') ? A : U) + u, b === undefined ? { headers: { cookie: ck } } : { method: 'POST', headers: { cookie: ck, ...(b instanceof Uint8Array ? {} : { 'content-type': 'application/json' }), ...h }, body: b instanceof Uint8Array ? b : JSON.stringify(b) }); for (const c of r.headers.getSetCookie()) { const kv = c.split(';')[0]; ck = [...ck.split('; ').filter(x => x && !x.startsWith(kv.split('=')[0] + '=')), kv].join('; '); } return r; };
+const credentials = { username: 'admin@example.test', password: 'einfach12345' };
 const waitForServer = async () => {
   const deadline = Date.now() + 10000; let error;
   while (Date.now() < deadline) {
@@ -26,9 +29,36 @@ const waitForServer = async () => {
 const say = async (text, o = {}) => { const r = await call('/api/chat', { text, ...o }); if (r.status !== 200) return { status: r.status }; const { id } = await r.json(); for (;;) { const v = await (await call('/api/chat?id=' + id)).json(); if (!v.busy) return { status: 200, id, v, ...v.result }; await new Promise(r => setTimeout(r, 40)); } };
 try {
   await waitForServer();
-  assert.equal((await call('/api/state')).status, 401); assert.equal((await call('/api/admin/config')).status, 401); assert.equal((await call('/api/admin/login', { pin: 'x' })).status, 403);
-  await call('/api/admin/login', { pin: 'test-pin-1' }); await call('/api/admin/config', { anthropicKey: 'sk-geheim-1234', openaiKey: 'sk-oai-5678', stt: 'openai', userName: 'Hans Muster', sender: 'Hans Muster\nGartenweg 3\n6800 Musterdorf', place: 'Musterdorf' });
-  const c = await (await call('/api/admin/config')).text(); assert(!c.includes('geheim')); assert(!fs.readFileSync(path.join(dir, 'config.enc')).includes('geheim'));
+  assert.equal((await fetch(U + '/admin')).status, 404); assert.equal((await fetch(U + '/admin.html')).status, 404); assert.equal((await fetch(U + '/api/admin/status')).status, 404);
+  assert.equal((await fetch(A + '/api/state')).status, 404); assert.equal((await fetch(A + '/admin')).status, 200);
+  assert.equal((await call('/api/state')).status, 200); assert.equal((await call('/api/admin/config')).status, 401); assert.equal((await call('/api/admin/login', { pin: 'x' })).status, 403);
+  assert.equal((await (await call('/api/admin/status')).json()).configured, false);
+  assert.equal((await call('/api/admin/login', { pin: 'test-pin-1' }, { origin: 'https://evil.test' })).status, 403);
+  assert.equal((await call('/api/admin/login', { pin: 'test-pin-1' }, { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await call('/api/admin/setup', credentials)).status, 401);
+  assert.equal((await (await call('/api/admin/login', { pin: 'test-pin-1' })).json()).setup, true);
+  const bootstrap = ck;
+  assert.equal((await call('/api/admin/config')).status, 401); assert.equal((await call('/api/admin/pair', {})).status, 401);
+  assert.equal((await call('/api/admin/setup', { ...credentials, password: '12345678901' })).status, 400);
+  assert.equal((await call('/api/admin/setup', credentials)).status, 200);
+  assert.equal((await call('/api/state')).status, 401, 'alte Gerätekopplung ist widerrufen');
+  const full = ck; ck = bootstrap; assert.equal((await call('/api/admin/config')).status, 401, 'Einrichtungssitzung ist widerrufen'); ck = full;
+  assert.equal((await (await call('/api/admin/status')).json()).configured, true);
+  assert.equal((await call('/api/admin/login', { pin: 'test-pin-1' })).status, 403);
+  assert.equal((await call('/api/admin/login', { ...credentials, password: 'falsches-passwort' })).status, 403);
+  assert.equal((await call('/api/admin/logout', {})).status, 200); assert.equal((await call('/api/admin/config')).status, 401);
+  assert.equal((await call('/api/admin/login', credentials)).status, 200);
+  const previousSession = ck;
+  assert.equal((await call('/api/admin/login', credentials)).status, 200);
+  const nextCredentials = { username: 'neuer-admin', password: 'ein-neues-langes-passwort' };
+  assert.equal((await call('/api/admin/account', { ...nextCredentials, currentPassword: 'falsch' })).status, 403);
+  assert.equal((await call('/api/admin/account', { ...nextCredentials, currentPassword: credentials.password })).status, 200);
+  const changedSession = ck; ck = previousSession; assert.equal((await call('/api/admin/config')).status, 401, 'Kontoänderung beendet andere Adminsitzungen'); ck = changedSession;
+  assert.equal((await call('/api/admin/logout', {})).status, 200);
+  assert.equal((await call('/api/admin/login', credentials)).status, 403, 'altes Passwort gilt nicht mehr');
+  Object.assign(credentials, nextCredentials); assert.equal((await call('/api/admin/login', credentials)).status, 200);
+  await call('/api/admin/config', { anthropicKey: 'sk-geheim-1234', openaiKey: 'sk-oai-5678', stt: 'openai', userName: 'Hans Muster', sender: 'Hans Muster\nGartenweg 3\n6800 Musterdorf', place: 'Musterdorf' });
+  const c = await (await call('/api/admin/config')).text(); assert(!c.includes('geheim')); assert(!c.includes('adminAccount')); assert(!c.includes('loginLock')); assert(!c.includes(credentials.password)); assert(!fs.readFileSync(path.join(dir, 'config.enc')).includes('geheim'));
   await call('/api/admin/pair', {}); assert.equal((await call('/api/state')).status, 200);
   for (const provider of ['anthropic', 'openai']) {
     await call('/api/admin/config', { provider });
@@ -53,14 +83,28 @@ try {
   assert.equal((await Promise.all([call('/api/chat', { text: 'a', chat: id }), call('/api/chat', { text: 'b', chat: id })])).map(r => r.status).sort().join(), '200,409');
   await new Promise(r => setTimeout(r, 400)); await new Promise(resolve => { p.once('exit', resolve); p.kill(); }); p = boot(); await waitForServer();
   l = await (await call('/api/chats')).json(); assert.equal(l.length, 3); assert(l.every(c => c.title && !c.busy)); assert(!fs.readFileSync(path.join(dir, 'chats', id + '.enc')).includes('Tabelle'));
-  await call('/api/chat/delete', { id: neu.id }); assert.equal((await call('/api/chat?id=' + neu.id)).status, 404); await call('/api/admin/login', { pin: 'test-pin-1' });
+  await call('/api/chat/delete', { id: neu.id }); assert.equal((await call('/api/chat?id=' + neu.id)).status, 404); assert.equal((await call('/api/admin/config')).status, 401); assert.equal((await call('/api/admin/login', credentials)).status, 200);
   assert.equal((await (await call('/api/stt', new Uint8Array(10), { 'content-type': 'audio/webm' })).json()).text, 'Mach mir eine Tabelle'); assert(seen.at(-1).includes('gpt-transcribe'));
   const up = await (await call('/api/files', new Uint8Array(fs.readFileSync(path.join(dir, 'a.pdf'))), { 'x-name': encodeURIComponent('Größe.pdf') })).json(); assert.equal(up.name, 'Größe.pdf');
   assert.equal((await call('/api/files', new Uint8Array(1), { 'x-name': 'x.exe' })).status, 415);
   assert.equal((await call('/api/confirm', { id: 'x', yes: true })).status, 410); assert.equal((await call('/..%2fserver.js')).status, 404);
-  const inv = await (await call('/api/admin/invite', { origin: 'http://x.test' })).json(), code = inv.url.split('#')[1], alt = ck; ck = ''; assert(inv.svg.includes('<svg'));
+  const inv = await (await call('/api/admin/invite', { origin: 'http://x.test' })).json(), code = inv.url.split('#')[1], alt = ck; ck = ''; assert(inv.svg.includes('<svg')); assert(inv.url.startsWith(U + '/#'));
   assert.equal((await call('/api/pair', { code })).status, 200); assert.equal((await call('/api/state')).status, 200); assert.equal((await call('/api/pair', { code })).status, 410); ck = alt;
   await call('/api/admin/config', { dailyLimit: 1 }); assert.equal((await say('Hallo')).status, 429);
   ck = ''; assert.equal((await call('/files/' + up.id)).status, 401);
+  for (let i = 0; i < 5; i++) assert.equal((await call('/api/admin/login', { ...credentials, password: 'falsches-passwort' })).status, 403);
+  assert.equal((await call('/api/admin/login', credentials)).status, 429);
+  await new Promise(resolve => { p.once('exit', resolve); p.kill(); }); p = boot(); await waitForServer();
+  assert.equal((await call('/api/admin/login', credentials)).status, 429, 'Anmeldesperre überlebt Neustart');
+  await new Promise(resolve => { p.once('exit', resolve); p.kill(); });
+  const reset = spawnSync(process.execPath, ['lib/reset-admin.js'], { env, encoding: 'utf8' }); assert.equal(reset.status, 0, reset.stderr);
+  p = boot(); await waitForServer(); ck = alt;
+  assert.equal((await call('/api/state')).status, 401, 'Wiederherstellung meldet Geräte ab');
+  assert.equal((await (await call('/api/admin/status')).json()).configured, false);
+  assert.equal((await call('/api/admin/login', { pin: 'test-pin-1' })).status, 200);
+  assert.equal((await call('/api/admin/setup', credentials)).status, 200);
+  assert.equal((await call('/api/admin/pair', {})).status, 200);
+  assert.equal((await (await call('/api/chats')).json()).length, 2, 'Wiederherstellung bewahrt Gespräche');
+  assert.equal((await call('/files/' + up.id)).status, 200, 'Wiederherstellung bewahrt Dateien');
   console.log('Alle Prüfungen bestanden.', dir);
 } finally { p.kill(); mock.close(); }

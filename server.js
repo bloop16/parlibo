@@ -1,7 +1,13 @@
-import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import QR from 'qrcode'; import { fileURLToPath } from 'node:url';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import { promisify } from 'node:util'; import QR from 'qrcode'; import { fileURLToPath } from 'node:url';
 import { cfg, saveCfg, SECRETS, DATA, mailReady, putFile, getFile, listFiles } from './lib/store.js';
 import { llm, llmReady, transcribe, speak } from './lib/llm.js'; import { defs, run, pending } from './lib/tools.js'; import * as mail from './lib/mail.js'; import { blocks, pages, pageImage } from './lib/view.js'; import { getChat, newChat, saveChat, dropChat, dropAll, listChats } from './lib/chats.js';
-const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public'), PORT = +process.env.PORT || 8080;
+const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public'), PORT = +process.env.PORT || 8080, ADMIN_PORT = +process.env.ADMIN_PORT || 8081;
+const PUBLIC_ORIGIN = process.env.PUBLIC_ORIGIN || '';
+if (PUBLIC_ORIGIN) {
+  const u = new URL(PUBLIC_ORIGIN);
+  if (!['http:', 'https:'].includes(u.protocol) || u.origin !== PUBLIC_ORIGIN || u.username || u.password) throw new Error('PUBLIC_ORIGIN muss eine vollständige Adresse ohne Pfad sein.');
+}
+if (PORT === ADMIN_PORT) throw new Error('PORT und ADMIN_PORT müssen unterschiedlich sein.');
 const sha = s => crypto.createHash('sha256').update(s).digest('hex'), same = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
 
 let PIN = process.env.ADMIN_PIN || '';
@@ -10,18 +16,27 @@ if (PIN.length < 8) {
   if (!fs.existsSync(f)) fs.writeFileSync(f, crypto.randomBytes(6).toString('hex'), { mode: 0o600 });
   PIN = fs.readFileSync(f, 'utf8').trim(); console.log(`Admin-PIN (kein ADMIN_PIN mit mindestens 8 Zeichen gesetzt): siehe ${f}`);
 }
-const admins = new Map(), invites = new Map(); let fails = 0, lockedUntil = 0, usage = { day: '', n: 0 };
+const admins = new Map(), invites = new Map(); let authBusy = false, usage = { day: '', n: 0 };
+const scrypt = promisify(crypto.scrypt), SCRYPT_OPTIONS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', svg: 'image/svg+xml', png: 'image/png', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8' };
 const FMIME = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ppt: 'application/vnd.ms-powerpoint', doc: 'application/msword', xls: 'application/vnd.ms-excel', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv; charset=utf-8', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8' };
 class Err extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
 const cookies = q => Object.fromEntries((q.headers.cookie || '').split(/;\s*/).filter(Boolean).map(c => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)]; }));
-const setCookie = (q, r, k, v, age) => r.appendHeader('set-cookie', `${k}=${v}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${q.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`);
+const setCookie = (q, r, k, v, age) => r.appendHeader('set-cookie', `${k}=${v}; Path=${k === 'admin_session' ? '/api/admin/' : '/'}; HttpOnly; SameSite=Strict; Max-Age=${age}${q.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`);
 async function body(q, max) { const p = []; let n = 0; for await (const c of q) { if ((n += c.length) > max) throw new Err(413, 'Die Datei ist zu groß.'); p.push(c); } return Buffer.concat(p); }
-const json = async q => { try { return JSON.parse((await body(q, 2e6)).toString() || '{}'); } catch (e) { if (e.status) throw e; throw new Err(400, 'Ungültige Anfrage.'); } };
+const json = async (q, max = 2e6) => { try { return JSON.parse((await body(q, max)).toString() || '{}'); } catch (e) { if (e.status) throw e; throw new Err(400, 'Ungültige Anfrage.'); } };
 const send = (r, o, s = 200) => { r.writeHead(s, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); r.end(JSON.stringify(o)); };
 function device(q) { const t = cookies(q).geraet; const h = t && sha(t); if (!h || !cfg.devices.includes(h)) throw new Err(401, 'Dieses Gerät ist noch nicht gekoppelt.'); return h; }
-function admin(q) { const t = cookies(q).admin, e = t && admins.get(sha(t)); if (!e || e < Date.now()) throw new Err(401, 'Bitte anmelden.'); }
+function admin(q, bootstrap = false) { const t = cookies(q).admin_session, s = t && admins.get(sha(t)); if (!s || s.expires < Date.now() || s.bootstrap !== bootstrap) throw new Err(401, 'Bitte anmelden.'); }
+function session(q, r, bootstrap) { for (const [k, s] of admins) if (s.expires < Date.now()) admins.delete(k); const t = crypto.randomBytes(32).toString('hex'); admins.set(sha(t), { expires: Date.now() + 18e5, bootstrap }); setCookie(q, r, 'admin_session', t, 1800); }
+function lockState() { return cfg.loginLock || { fails: 0, until: 0 }; }
+function failedLogin() { const state = lockState(), fails = state.fails + 1; cfg.loginLock = fails >= 5 ? { fails: 0, until: Date.now() + 3e5 } : { fails, until: 0 }; saveCfg(); }
+function checkLock() { if (lockState().until > Date.now()) throw new Err(429, 'Zu viele Versuche. Bitte 5 Minuten warten.'); }
+function validAccount(username, password) {
+  if (typeof username !== 'string' || username.trim().length < 3 || username.trim().length > 254 || /[\u0000-\u001f\u007f]/.test(username)) throw new Err(400, 'Benutzername oder E-Mail-Adresse muss 3 bis 254 Zeichen lang sein.');
+  if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password) > 1024) throw new Err(400, 'Das Passwort muss mindestens 12 Zeichen lang sein.');
+}
 function budget() { const d = new Date().toLocaleDateString('sv', { timeZone: 'Europe/Vienna' }); if (usage.day !== d) usage = { day: d, n: 0 }; if (++usage.n > cfg.dailyLimit) throw new Err(429, 'Für heute ist das Limit erreicht. Morgen geht es weiter.'); }
 
 const system = () => `Du bist ein Sprachassistent. Deine Antworten werden laut vorgelesen. ${cfg.userName ? `Der Nutzer heißt ${cfg.userName}. ` : ''}Er kann schlecht tippen und zielen, manche Nutzer sehen oder hören schlecht. Er arbeitet nur mit Sprache.
@@ -102,16 +117,64 @@ function applyCfg(b) {
   for (const [m, u, n] of [['stt', 'sttUrl', 'Spracherkennung'], ['tts', 'ttsUrl', 'Sprachausgabe']]) if (cfg[m] === 'custom' && !/^https?:\/\//.test(cfg[u])) throw new Err(400, `Für den eigenen Dienst (${n}) fehlt die Adresse.`);
 }
 const routes = {
+  'GET /api/admin/status': async (q, r) => { send(r, { configured: !!cfg.adminAccount }); },
   'POST /api/admin/login': async (q, r) => {
-    if (Date.now() < lockedUntil) throw new Err(429, 'Zu viele Versuche. Bitte 5 Minuten warten.');
-    const { pin } = await json(q);
-    if (!same(String(pin || ''), PIN)) { if (++fails >= 5) { fails = 0; lockedUntil = Date.now() + 3e5; } throw new Err(403, 'Die PIN stimmt nicht.'); }
-    fails = 0; const t = crypto.randomBytes(24).toString('hex'); admins.set(sha(t), Date.now() + 18e5); setCookie(q, r, 'admin', t, 1800); send(r, { ok: true });
+    checkLock();
+    const b = await json(q, 4096); checkLock();
+    if (authBusy) throw new Err(429, 'Bitte versuche es gleich noch einmal.');
+    authBusy = true;
+    try {
+      const account = cfg.adminAccount; let ok;
+      if (!account) ok = typeof b.pin === 'string' && same(b.pin, PIN);
+      else {
+        const password = typeof b.password === 'string' && Buffer.byteLength(b.password) <= 1024 ? b.password : '';
+        const hash = await scrypt(password, Buffer.from(account.salt, 'hex'), 32, SCRYPT_OPTIONS);
+        ok = same(typeof b.username === 'string' ? b.username.trim() : '', account.username) && crypto.timingSafeEqual(hash, Buffer.from(account.hash, 'hex'));
+      }
+      if (!ok) { failedLogin(); throw new Err(403, 'Die Anmeldung ist fehlgeschlagen.'); }
+      cfg.loginLock = { fails: 0, until: 0 }; saveCfg(); session(q, r, !account); send(r, { ok: true, setup: !account });
+    } finally { authBusy = false; }
+  },
+  'POST /api/admin/setup': async (q, r) => {
+    admin(q, true); if (cfg.adminAccount) throw new Err(409, 'Das Administratorkonto ist bereits eingerichtet.');
+    const { username, password } = await json(q, 4096); validAccount(username, password);
+    if (authBusy) throw new Err(429, 'Bitte versuche es gleich noch einmal.');
+    authBusy = true;
+    try {
+      const salt = crypto.randomBytes(16), hash = await scrypt(password, salt, 32, SCRYPT_OPTIONS);
+      admin(q, true); if (cfg.adminAccount) throw new Err(409, 'Das Administratorkonto ist bereits eingerichtet.');
+      const before = { adminAccount: cfg.adminAccount, devices: cfg.devices, loginLock: cfg.loginLock };
+      cfg.adminAccount = { username: username.trim(), salt: salt.toString('hex'), hash: hash.toString('hex') };
+      cfg.devices = []; cfg.loginLock = { fails: 0, until: 0 };
+      try { saveCfg(); } catch (e) { Object.assign(cfg, before); throw e; }
+      admins.clear(); invites.clear(); pending.clear(); session(q, r, false); send(r, { ok: true });
+    } finally { authBusy = false; }
+  },
+  'POST /api/admin/account': async (q, r) => {
+    admin(q); checkLock();
+    const { username, password, currentPassword } = await json(q, 4096); validAccount(username, password); checkLock();
+    if (typeof currentPassword !== 'string' || Buffer.byteLength(currentPassword) > 1024) throw new Err(400, 'Bitte gib das aktuelle Passwort ein.');
+    if (authBusy) throw new Err(429, 'Bitte versuche es gleich noch einmal.');
+    authBusy = true;
+    try {
+      const old = cfg.adminAccount, currentHash = await scrypt(currentPassword, Buffer.from(old.salt, 'hex'), 32, SCRYPT_OPTIONS);
+      admin(q); if (!crypto.timingSafeEqual(currentHash, Buffer.from(old.hash, 'hex'))) { failedLogin(); throw new Err(403, 'Das aktuelle Passwort stimmt nicht.'); }
+      const salt = crypto.randomBytes(16), hash = await scrypt(password, salt, 32, SCRYPT_OPTIONS);
+      admin(q);
+      const before = { adminAccount: cfg.adminAccount, loginLock: cfg.loginLock };
+      cfg.adminAccount = { username: username.trim(), salt: salt.toString('hex'), hash: hash.toString('hex') }; cfg.loginLock = { fails: 0, until: 0 };
+      try { saveCfg(); } catch (e) { Object.assign(cfg, before); throw e; }
+      admins.clear(); session(q, r, false); send(r, { ok: true });
+    } finally { authBusy = false; }
+  },
+  'POST /api/admin/logout': async (q, r) => {
+    const token = cookies(q).admin_session; if (token) admins.delete(sha(token));
+    setCookie(q, r, 'admin_session', '', 0); send(r, { ok: true });
   },
   'GET /api/admin/config': async (q, r) => {
-    admin(q); const c = { ...cfg }; for (const k of SECRETS) c[k] = cfg[k] ? '…' + cfg[k].slice(-4) : ''; if (c.mailPass) c.mailPass = 'hinterlegt';
+    admin(q); const c = { ...cfg }; delete c.adminAccount; delete c.loginLock; for (const k of SECRETS) c[k] = cfg[k] ? '…' + cfg[k].slice(-4) : ''; if (c.mailPass) c.mailPass = 'hinterlegt';
     let gekoppelt = true; try { device(q); } catch { gekoppelt = false; }
-    c.devices = cfg.devices.length; send(r, { ...c, gekoppelt, usage: usage.n });
+    c.devices = cfg.devices.length; send(r, { ...c, adminName: cfg.adminAccount.username, appOrigin: appOrigin(q), gekoppelt, usage: usage.n });
   },
   'POST /api/admin/config': async (q, r) => { admin(q); const b = await json(q), before = { ...cfg }; try { applyCfg(b); } catch (e) { Object.assign(cfg, before); throw e; } saveCfg(); send(r, { ok: true }); },
   'POST /api/admin/test': async (q, r) => {
@@ -124,8 +187,7 @@ const routes = {
   'POST /api/admin/pair': async (q, r) => { admin(q); const t = crypto.randomBytes(32).toString('hex'); cfg.devices.push(sha(t)); saveCfg(); setCookie(q, r, 'geraet', t, 34e6); send(r, { ok: true }); },
   // Einmal-Link für ein weiteres Gerät. Der Code steht hinter #, landet also in keinem Server-Log.
   'POST /api/admin/invite': async (q, r) => {
-    admin(q); const { origin } = await json(q); if (!/^https?:\/\/[\w.:[\]-]+$/.test(origin || '')) throw new Err(400, 'Ungültige Adresse.');
-    const t = crypto.randomBytes(16).toString('hex'); invites.set(sha(t), Date.now() + 9e5); const url = `${origin}/#${t}`; send(r, { url, svg: await QR.toString(url, { type: 'svg', margin: 2 }) });
+    admin(q); const t = crypto.randomBytes(16).toString('hex'); invites.set(sha(t), Date.now() + 9e5); const url = `${appOrigin(q)}/#${t}`; send(r, { url, svg: await QR.toString(url, { type: 'svg', margin: 2 }) });
   },
   'POST /api/pair': async (q, r) => {
     const { code } = await json(q), h = sha(String(code || '')), e = invites.get(h); invites.delete(h); if (!e || e < Date.now()) throw new Err(410, 'Dieser Link ist abgelaufen. Bitte einen neuen erstellen.');
@@ -160,10 +222,16 @@ const routes = {
     await mail.send(p); note('Der Nutzer hat freigegeben. Die Antwort wurde gesendet.', 'Gesendet.'); send(r, { sent: true });
   },
 };
-http.createServer(async (q, r) => {
+function requestOrigin(q) { return `${q.headers['x-forwarded-proto'] === 'https' || q.socket.encrypted ? 'https' : 'http'}://${q.headers.host}`; }
+function appOrigin(q) { if (PUBLIC_ORIGIN) return PUBLIC_ORIGIN; const u = new URL(requestOrigin(q)); u.port = String(PORT); return u.origin; }
+const handler = isAdmin => async (q, r) => {
   const u = new URL(q.url, 'http://x');
   r.setHeader('content-security-policy', "default-src 'self'; media-src 'self' blob: data:; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"); r.setHeader('x-content-type-options', 'nosniff'); r.setHeader('referrer-policy', 'no-referrer'); r.setHeader('permissions-policy', 'microphone=(self), camera=(), geolocation=()');
   try {
+    const adminPath = u.pathname.startsWith('/api/admin/') || ['/admin', '/admin.html', '/admin.js', '/admin.css'].includes(u.pathname);
+    if ((!isAdmin && adminPath) || (isAdmin && !adminPath && !['/icon.svg', '/atkinson-hyperlegible-latin-400-normal.woff2', '/atkinson-hyperlegible-latin-700-normal.woff2'].includes(u.pathname))) throw new Err(404, 'Nicht gefunden.');
+    if (q.method === 'POST' && q.headers.origin && q.headers.origin !== requestOrigin(q)) throw new Err(403, 'Ungültiger Ursprung.');
+    if (q.method === 'POST' && (u.pathname.startsWith('/api/admin/') || u.pathname === '/api/pair') && !/^application\/json(?:\s*;|$)/i.test(q.headers['content-type'] || '')) throw new Err(415, 'JSON-Anfrage erforderlich.');
     const h = routes[`${q.method} ${u.pathname}`]; if (h) return await h(q, r, u);
     const m = u.pathname.match(/^\/files\/([0-9a-f]{18})$/);
     if (m && q.method === 'GET') {
@@ -184,4 +252,6 @@ http.createServer(async (q, r) => {
     const msg = explain(e);
     if (!r.headersSent) send(r, { error: msg }, e instanceof Err ? e.status : 502); else r.end();
   }
-}).listen(PORT, () => console.log(`Sprachhelfer läuft auf Port ${PORT}`));
+};
+http.createServer(handler(false)).listen(PORT, () => console.log(`Sprachhelfer läuft auf Port ${PORT}`));
+http.createServer(handler(true)).listen(ADMIN_PORT, () => console.log(`Einrichtung läuft auf Port ${ADMIN_PORT}`));

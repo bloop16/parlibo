@@ -2,10 +2,13 @@ services:
   sprachhelfer:
     build: .
     restart: unless-stopped
-    ports: ["8080:8080"]
+    ports:
+      - "8080:8080"
+      - "${ADMIN_BIND_ADDRESS:-127.0.0.1}:8081:8081"
     environment:
       ADMIN_PIN: ${ADMIN_PIN:?bitte in .env setzen}
       MASTER_KEY: ${MASTER_KEY:?bitte in .env setzen}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
     volumes: ["daten:/data"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
