@@ -150,7 +150,7 @@ async function approve() {
 async function reject() { const id = confirmData?.id || countdown?.id; confirmData = countdown = null; run++; mute(); stopRec?.(true); if (id) post('/api/confirm', { id, yes: false }).catch(() => {}); work(); if (await speak('Gut, ich sende nichts. Was soll ich ändern?')) listen(); }
 
 // ---------- Bildschirme ----------
-const PH = { idle: ['mic', 'Sprechen', 'yellow'], listen: ['mic', 'Ich höre', 'green'], think: ['wait', 'Moment', 'blue'], speak: ['sound', 'Stopp', ''] };
+const PH = { idle: ['mic', 'Sprechen', 'yellow'], listen: ['mic', 'Ich höre', 'green'], think: ['wait', 'Ich denke nach', 'blue'], speak: ['sound', 'Stopp', ''] };
 function setPhase(p) {
   phase = p; if (p !== 'think') clearInterval(thinkTimer); if (screen !== 'work' || countdown) return; const b = $('#main'); if (!b) return; let [ic, l, c] = PH[p]; if (p === 'think' && deep) [ic, l] = ['brain', 'Ich denke nach'];
   b.className = 'big ' + c; b.innerHTML = `<i class="meter"></i>${icon(ic)}<span>${l}</span>${S.captions ? '<span class="cap"></span>' : ''}`; b.setAttribute('aria-label', { idle: 'Sprechen', listen: 'Ich höre zu. Tippen, wenn du fertig bist', think: 'Bitte warten', speak: 'Vorlesen stoppen' }[p]);
