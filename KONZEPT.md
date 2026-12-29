@@ -52,9 +52,9 @@ Das Original bleibt immer erhalten.
 ## Bedienung
 
 - **Eine Hauptfläche** füllt den größten Teil des Bildschirms. Dazu wenige weitere Felder mit Symbol und einem Wort.
-- **Tippen verzeiht Fehler:** Es zählt, wo der Finger aufsetzt. Verrutschen ist erlaubt, Doppeltipper und zweite Finger werden ignoriert. Kein Halten. Wischen und Zoomen gibt es nur beim Ansehen von Dokumenten.
-- **Freihändig:** Die Aufnahme endet nach einer Sprechpause (Standard 3 Sekunden, bis 10). Nach einer Rückfrage hört die App von selbst wieder zu.
-- **Externer Taster:** Ein Bluetooth-Buzzer, der Leertaste oder Enter sendet, löst die Hauptfläche aus.
+- **Bedienung:** Die Hauptfläche zum Sprechen gedrückt halten und zum Senden loslassen. Es zählt, wo der Finger aufsetzt; Verrutschen ist erlaubt und zweite Finger werden ignoriert. Wischen und Zoomen gibt es nur beim Ansehen von Dokumenten.
+- **Aufnahme:** Das Mikrofon öffnet erst beim Drücken und wird kurz nach dem Loslassen freigegeben; es gibt keinen Ton-Vorlauf vor dem Drücken. Auch nach einer Rückfrage muss erneut gedrückt werden.
+- **Externer Taster:** Leertaste oder Enter zum Sprechen gedrückt halten und zum Senden loslassen.
 - **Sprachbefehle:** Stopp, Nochmal, Langsamer, Schneller, Denk gründlich, Antworte schnell, Neues Gespräch, Gespräche, Dateien, Zurück.
 - **Ohne Sehen:** Eigene Töne für Zuhören, Verstanden, Arbeiten, Fertig, Fehler.
 - **Ohne Hören:** Der gerade gesprochene Satz steht groß am Bildschirm. Abschaltbar.
@@ -100,6 +100,6 @@ Handy, Tablet, PC ──HTTPS──> Sprachhelfer-Server ──> Claude oder Ope
 ## Nächste Schritte
 
 1. **Test mit einem Betroffenen**, 30 Minuten, vier Aufgaben. Messen: ohne Hilfe geschafft? Wie viele Fehltipper? Wie oft falsch verstanden?
-2. Pausenlänge, Sprechtempo und Feldgrößen danach anpassen.
+2. Sprechtempo und Feldgrößen danach anpassen.
 3. **Version 0.6:** Brief fotografieren und vorlesen, feste Vorlagen (z. B. Kündigung, Einladung).
 4. **Später:** Texterkennung für gescannte PDFs.

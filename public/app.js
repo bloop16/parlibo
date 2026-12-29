@@ -28,10 +28,18 @@ const sentences = t => t.split(/(?<=[.!?])\s+|\n+/).reduce((a, s) => { s = s.tri
 function voice() { const v = speechSynthesis.getVoices().filter(v => v.lang.replace('_', '-').startsWith('de')); return v.find(x => /natural|premium|enhanced|siri/i.test(x.name)) || v.find(x => x.lang.replace('_', '-') === 'de-AT') || v[0]; }
 const mute = () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); player.pause(); player.onended?.(); };
 function sayDevice(t) { return new Promise(r => { if (!('speechSynthesis' in window)) return setTimeout(r, t.length * 60); const u = new SpeechSynthesisUtterance(t), v = voice(); u.lang = 'de-DE'; if (v) u.voice = v; u.rate = rate; const guard = setTimeout(r, 4000 + t.length * 170 / rate); u.onend = u.onerror = () => { clearTimeout(guard); r(); }; speechSynthesis.speak(u); }); }
+async function playbackLead() {
+  if (!AC) return;
+  if (AC.state !== 'running') await AC.resume();
+  const source = AC.createBufferSource(); source.buffer = AC.createBuffer(1, Math.ceil(AC.sampleRate * .2), AC.sampleRate); source.connect(AC.destination);
+  await new Promise(resolve => { source.onended = resolve; source.start(); });
+  source.disconnect();
+}
 const fetchTts = t => fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: t }) }).then(r => r.ok ? r.blob() : null).catch(() => null);
 async function speak(text, { keep = true } = {}) {
   const me = ++run; mute(); if (keep) last = text;
   session('playback'); if (AC && AC.state !== 'running') AC.resume().catch(() => {}); setPhase('speak'); const list = sentences(text); let next = S.tts === 'custom' ? fetchTts(list[0]) : null;
+  try { await playbackLead(); } catch (e) { console.error('Audio-Vorlauf:', e); }
   for (let i = 0; i < list.length; i++) {
     if (me !== run) return false; caption(list[i]);
     if (S.tts === 'custom') {
@@ -42,47 +50,58 @@ async function speak(text, { keep = true } = {}) {
   if (me !== run) return false; setPhase('idle'); return true;
 }
 
-// ---------- Zuhören: hört auf, wenn es still wird ----------
+// ---------- Gedrückt halten zum Sprechen ----------
 let stopRec = null;
-const pause = () => 1000 * (chat?.kind === 'idea' ? Math.max(5, S.silence) : S.silence); // beim Nachdenken mehr Zeit lassen
 async function record() {
-  session('play-and-record'); let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-  catch { throw new Error('Ich darf das Mikrofon nicht benutzen. Bitte erlaube es in den Einstellungen.'); }
-  const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported(m)) || '', rec = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
-  if (AC.state !== 'running') await AC.resume().catch(() => {});
-  const src = AC.createMediaStreamSource(stream), an = AC.createAnalyser(); an.fftSize = 1024; src.connect(an);
-  const buf = new Float32Array(1024), parts = []; let spoke = false, cancelled = false; rec.ondataavailable = e => e.data.size && parts.push(e.data); rec.start(500);
-  const start = performance.now(); let quiet = start, noise = .005, loud = 0;
-  await new Promise(res => {
-    stopRec = c => { cancelled = !!c; if (!c) spoke = true; clearInterval(iv); res(); };
-    const iv = setInterval(() => {
-      an.getFloatTimeDomainData(buf); let s = 0; for (const x of buf) s += x * x; const v = Math.sqrt(s / buf.length), now = performance.now();
-      if (now - start < 350) noise = Math.max(noise, Math.min(v, .02)); const on = v > Math.max(.012, noise * 2.2);
-      meter(Math.min(1, v * 9)); loud = on ? loud + 1 : 0; if (loud >= 3) spoke = true; if (on) quiet = now;
-      if ((spoke && now - quiet > pause()) || (!spoke && now - start > 12000) || now - start > 600000) { clearInterval(iv); res(); }
-    }, 60);
-  });
-  stopRec = null; await new Promise(r => { rec.onstop = r; rec.stop(); }); stream.getTracks().forEach(t => t.stop()); src.disconnect(); meter(0);
-  if (cancelled) return null; if (!spoke) return '';
-  setPhase('think'); const type = rec.mimeType.split(';')[0] || 'audio/webm';
-  const up = () => api('/api/stt', { method: 'POST', headers: { 'content-type': type }, body: new Blob(parts, { type }) });
-  return (await up().catch(async e => { if (e.status && e.status < 500) throw e; await sleep(1500); return up(); })).text; // ein zweiter Versuch, damit Gesagtes nicht verloren geht
+  let released = false, cancelled = false, finish;
+  const stopped = new Promise(resolve => { finish = resolve; });
+  const stop = cancel => { if (cancel) { cancelled = true; finish(); } else if (!released) { released = true; setTimeout(finish, 200); } };
+  const clearStop = () => { if (stopRec === stop) stopRec = null; };
+  stopRec = stop;
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { clearStop(); throw new Error('Das Mikrofon braucht HTTPS. Bitte öffne die sichere Adresse.'); }
+  session('play-and-record'); let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch { clearStop(); throw new Error('Ich darf das Mikrofon nicht benutzen. Bitte erlaube es in den Einstellungen.'); }
+  try {
+    if (cancelled) return null;
+    if (released) throw new Error('Bitte halte Sprechen erneut gedrückt, nachdem das Mikrofon erlaubt ist.');
+    const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg'].find(m => MediaRecorder.isTypeSupported(m)) || '', rec = new MediaRecorder(stream, mime ? { mimeType: mime } : {});
+    const parts = []; let error;
+    rec.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    rec.onerror = e => { error = e.error || new Error('Die Aufnahme wurde unterbrochen.'); finish(); };
+    rec.start(500);
+    await stopped;
+    if (rec.state !== 'inactive') await new Promise(resolve => { rec.onstop = resolve; rec.stop(); });
+    if (error) throw error;
+    if (cancelled) return null;
+    const type = rec.mimeType.split(';')[0] || 'audio/webm', audio = new Blob(parts, { type });
+    stream.getTracks().forEach(t => t.stop()); clearStop();
+    if (!audio.size) return '';
+    setPhase('think');
+    const up = () => api('/api/stt', { method: 'POST', headers: { 'content-type': type }, body: audio });
+    return (await up().catch(async e => { if (e.status && e.status < 500) throw e; await sleep(1500); return up(); })).text;
+  } finally { clearStop(); stream.getTracks().forEach(t => t.stop()); meter(0); }
 }
 function recognize() {
+  if (!window.isSecureContext) return Promise.reject(new Error('Das Mikrofon braucht HTTPS. Bitte öffne die sichere Adresse.'));
   const R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!R) return Promise.reject(new Error('Dieser Browser versteht keine Sprache. Bitte die Betreuungsperson fragen.'));
+  session('play-and-record');
   return new Promise((res, rej) => {
-    const r = new R(); r.lang = 'de-DE'; r.continuous = true; r.interimResults = true; let text = '', timer, over = false;
-    const fin = v => { if (over) return; over = true; clearTimeout(timer); stopRec = null; meter(0); try { r.abort(); } catch {} res(v); }, arm = ms => { clearTimeout(timer); timer = setTimeout(() => fin(text.trim()), ms); };
-    stopRec = c => fin(c ? null : text.trim());
-    r.onresult = e => { text = [...e.results].map(x => x[0].transcript).join(' '); meter(.3 + Math.random() * .5); arm(pause()); };
-    r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { over = true; clearTimeout(timer); stopRec = null; rej(new Error('Ich darf das Mikrofon nicht benutzen. Bitte erlaube es in den Einstellungen.')); } };
-    r.onend = () => fin(text.trim()); arm(12000); r.start();
+    const r = new R(); r.lang = 'de-DE'; r.continuous = true; r.interimResults = true; let text = '', timer, over = false, released = false;
+    const clearStop = () => { if (stopRec === stop) stopRec = null; };
+    const fin = v => { if (over) return; over = true; clearTimeout(timer); clearStop(); meter(0); res(v); };
+    const stop = c => { if (c) { try { r.abort(); } finally { fin(null); } } else if (!released) { released = true; timer = setTimeout(() => { try { r.stop(); } catch { fin(text.trim()); } }, 200); } };
+    stopRec = stop;
+    r.onresult = e => { text = [...e.results].map(x => x[0].transcript).join(' '); };
+    r.onerror = e => { if (over || e.error === 'aborted') return; over = true; clearTimeout(timer); clearStop(); rej(new Error(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Ich darf das Mikrofon nicht benutzen. Bitte erlaube es in den Einstellungen.' : 'Die Spracherkennung wurde unterbrochen. Bitte versuche es erneut.')); };
+    r.onend = () => { if (released) fin(text.trim()); else if (!over) { over = true; clearStop(); rej(new Error('Die Spracherkennung wurde unterbrochen. Bitte versuche es erneut.')); } };
+    try { r.start(); } catch (e) { clearStop(); rej(e); }
   });
 }
 async function listen() {
-  const me = ++run; mute(); unlock(); if (stopRec) stopRec(true); caption(''); setPhase('listen'); if (confirmData) caption('Sag Ja oder Nein.'); T.listen(); await sleep(330); if (me !== run) return;
+  const me = ++run; mute(); unlock(); if (stopRec) stopRec(true); caption(''); setPhase('listen'); if (confirmData) caption('Sag Ja oder Nein.'); T.listen();
   let text; try { text = await (S.stt === 'device' ? recognize() : record()); } catch (e) { return me === run && fail(e); }
-  if (me !== run || text === null) return; if (!text) { setPhase('idle'); return speak('Ich habe nichts gehört. Tippe, wenn du bereit bist.', { keep: false }); }
+  if (me !== run || text === null) return; if (!text) { setPhase('idle'); return speak('Ich habe nichts gehört. Halte Sprechen gedrückt und versuche es noch einmal.', { keep: false }); }
   T.heard(); handle(text);
 }
 
@@ -101,7 +120,7 @@ async function handle(text) {
   if (/^(sprich )?schneller$/.test(c)) return setRate(.15, 'Ich spreche jetzt schneller.');
   if (/^(zurück|startseite|zum anfang|ich bin fertig)$/.test(c)) return home();
   if (/^((meine |alle |zeig mir (meine |alle )?)?gespräche|verlauf)( zeigen)?$/.test(c)) return showChats();
-  if (/^(neues gespräch|neu anfangen|neues thema)$/.test(c)) { open(null, 'free'); return speak('Neues Gespräch. Worum geht es?').then(f => f && listen()); }
+  if (/^(neues gespräch|neu anfangen|neues thema)$/.test(c)) { open(null, 'free'); return speak('Neues Gespräch. Worum geht es?'); }
   if (/^((denk|denke) (gründlich|genau|länger|gut)( nach)?|gründlich( nachdenken)?)$/.test(c)) return setDeep(true);
   if (/^((antworte )?schnell|nicht mehr gründlich|(denk|denke) schnell)$/.test(c)) return setDeep(false);
   if (/^((dieses |das )?gespräch löschen|lösch(e)? (dieses|das) gespräch)$/.test(c)) return askDelete();
@@ -128,16 +147,15 @@ async function wait(id) {
   clearInterval(thinkTimer); if ('speechSynthesis' in window) speechSynthesis.cancel(); const r = v.result || {}; files = v.files; if (r.error) return fail(new Error(r.error));
   if (r.files.length) { T.done(); drawRow(); } if (r.confirm) return confirmMail(r.confirm);
   setTimeout(() => api('/api/chat?id=' + id).then(x => { if (chat?.id === id && x.title) { chat.title = x.title; drawTitle(); } }).catch(() => {}), 4000);
-  const fin = await speak(r.say); if (fin && /\?["“”]?\s*$/.test(r.say)) listen();
+  await speak(r.say);
 }
 function fail(e) { T.oops(); if (e.status === 401) return notPaired(); if (screen !== 'work') work(); return speak(e.message); }
 
 // ---------- E-Mail-Freigabe: vorlesen, bestätigen, 8 Sekunden zum Anhalten ----------
 async function confirmMail(c) {
-  confirmData = c; screen = 'ask'; app.className = 'ask';
-  app.innerHTML = `<div class="say">An <b>${esc(c.differs ? c.to : c.name || c.to)}</b><br><span class="cap"></span></div>${btn('approve', 'yes', 'Senden', 'green')}${btn('reject', 'no', 'Nein', 'rose')}`;
-  const fin = await speak(`Antwort an ${c.name || c.to}. ${c.differs ? `Achtung, die Antwort geht an eine andere Adresse als der Absender, nämlich ${c.to}. ` : ''}${c.text}\n Soll ich das so senden?`);
-  if (fin && confirmData === c) listen();
+  confirmData = c; screen = 'ask'; app.className = 'ask confirm';
+  app.innerHTML = `<div class="say">An <b>${esc(c.differs ? c.to : c.name || c.to)}</b><br><span class="cap"></span></div>${btn('approve', 'yes', 'Senden', 'green')}${btn('reject', 'no', 'Nein', 'rose')}${btn('main', 'mic', 'Sprechen', 'yellow', 'id="main"')}`;
+  await speak(`Antwort an ${c.name || c.to}. ${c.differs ? `Achtung, die Antwort geht an eine andere Adresse als der Absender, nämlich ${c.to}. ` : ''}${c.text}\n Soll ich das so senden?`);
 }
 async function approve() {
   const c = confirmData; if (!c) return; run++; mute(); stopRec?.(true); confirmData = null; app.className = 'work solo'; screen = 'work'; phase = 'idle';
@@ -147,13 +165,13 @@ async function approve() {
   countdown = null; setPhase('think');
   try { await post('/api/confirm', { id: c.id, yes: true }); T.done(); work(); speak('Die E-Mail ist gesendet.'); } catch (e) { work(); fail(e); }
 }
-async function reject() { const id = confirmData?.id || countdown?.id; confirmData = countdown = null; run++; mute(); stopRec?.(true); if (id) post('/api/confirm', { id, yes: false }).catch(() => {}); work(); if (await speak('Gut, ich sende nichts. Was soll ich ändern?')) listen(); }
+async function reject() { const id = confirmData?.id || countdown?.id; confirmData = countdown = null; run++; mute(); stopRec?.(true); if (id) post('/api/confirm', { id, yes: false }).catch(() => {}); work(); await speak('Gut, ich sende nichts. Was soll ich ändern?'); }
 
 // ---------- Bildschirme ----------
 const PH = { idle: ['mic', 'Sprechen', 'yellow'], listen: ['mic', 'Ich höre', 'green'], think: ['wait', 'Ich denke nach', 'blue'], speak: ['sound', 'Stopp', ''] };
 function setPhase(p) {
-  phase = p; if (p !== 'think') clearInterval(thinkTimer); if (screen !== 'work' || countdown) return; const b = $('#main'); if (!b) return; let [ic, l, c] = PH[p]; if (p === 'think' && deep) [ic, l] = ['brain', 'Ich denke nach'];
-  b.className = 'big ' + c; b.innerHTML = `<i class="meter"></i>${icon(ic)}<span>${l}</span>${S.captions ? '<span class="cap"></span>' : ''}`; b.setAttribute('aria-label', { idle: 'Sprechen', listen: 'Ich höre zu. Tippen, wenn du fertig bist', think: 'Bitte warten', speak: 'Vorlesen stoppen' }[p]);
+  phase = p; if (p !== 'think') clearInterval(thinkTimer); if ((screen !== 'work' && !(screen === 'ask' && confirmData)) || countdown) return; const b = $('#main'); if (!b) return; let [ic, l, c] = PH[p]; if (p === 'think' && deep) [ic, l] = ['brain', 'Ich denke nach'];
+  b.className = 'big ' + c; b.innerHTML = `<i class="meter"></i>${icon(ic)}<span>${l}</span>${S.captions ? '<span class="cap"></span>' : ''}`; b.setAttribute('aria-label', { idle: 'Sprechen: gedrückt halten', listen: 'Ich höre zu. Zum Senden loslassen', think: 'Bitte warten', speak: 'Vorlesen stoppen' }[p]);
 }
 const caption = t => { const c = $('.cap'); if (c) c.textContent = t; };
 const meter = v => { const m = $('.meter'); if (m) m.style.transform = `scaleY(${v})`; };
@@ -166,7 +184,7 @@ const KIND = { doc: ['doc', 'blue'], pdf: ['pdf', 'rose'], table: ['table', 'gre
 function open(id, kind) { chat = id ? { id, kind } : { id: null, kind }; files = []; last = ''; S.ctx = null; if (!id) deep = kind === 'idea'; work(); }
 async function setDeep(v) {
   deep = v; if (chat?.id) post('/api/chat/think', { id: chat.id, think: v }).catch(() => {}); drawRow(); if (phase === 'think') return;
-  stopRec?.(true); if (await speak(v ? 'Ab jetzt denke ich gründlich nach. Das dauert länger.' : 'Ab jetzt antworte ich schnell.', { keep: false })) listen();
+  stopRec?.(true); await speak(v ? 'Ab jetzt denke ich gründlich nach. Das dauert länger.' : 'Ab jetzt antworte ich schnell.', { keep: false });
 }
 function home() {
   reading = 0; run++; mute(); stopRec?.(true); if (countdown || confirmData) { const id = (countdown || confirmData).id; countdown = confirmData = null; post('/api/confirm', { id, yes: false }).catch(() => {}); }
@@ -177,7 +195,7 @@ function home() {
 const day = t => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return d <= 0 ? 'heute' : d === 1 ? 'gestern' : d < 7 ? new Date(t).toLocaleDateString('de-AT', { weekday: 'long' }) : new Date(t).toLocaleDateString('de-AT', { day: 'numeric', month: 'long' }); };
 async function showChats(p = 0) {
   run++; mute(); stopRec?.(true); page = p; try { S.chats = await api('/api/chats'); } catch (e) { return fail(e); }
-  if (!S.chats.length) { open(null, 'free'); return speak('Es gibt noch keine Gespräche. Tippe und sprich, dann fangen wir an.', { keep: false }); }
+  if (!S.chats.length) { open(null, 'free'); return speak('Es gibt noch keine Gespräche. Halte Sprechen gedrückt, dann fangen wir an.', { keep: false }); }
   chat = null; screen = 'chats'; app.className = 'files'; const l = S.chats.slice(page * 3, page * 3 + 3);
   app.innerHTML = [0, 1, 2].map(i => l[i] ? `<button data-act="c:${l[i].id}" class="row ${KIND[l[i].kind][1]}">${icon(KIND[l[i].kind][0])}<span>${esc(l[i].title)}<small>${day(l[i].time)}</small></span></button>` : '<div class="row"></div>').join('') + btn('home', 'back', 'Zurück') + (S.chats.length > 3 ? btn('morechats', 'again', 'Weitere') : '<div></div>');
   speak(l.map(c => `${c.title}, ${day(c.time)}`).join('. ') + '.', { keep: false });
@@ -186,7 +204,7 @@ async function resume(id) {
   const m = S.chats?.find(c => c.id === id); open(id, m?.kind || 'free'); let v; try { v = await api('/api/chat?id=' + id); } catch (e) { return fail(e); }
   chat = { id, kind: v.kind, title: v.title }; deep = v.think; files = v.files; work(); if (v.busy) return wait(id);
   last = v.result?.say || ''; if (v.result?.confirm) return confirmMail(v.result.confirm);
-  if (await speak(`Weiter mit: ${v.title || 'diesem Gespräch'}. Mit Nochmal hörst du meine letzte Antwort.`, { keep: false })) listen();
+  await speak(`Weiter mit: ${v.title || 'diesem Gespräch'}. Mit Nochmal hörst du meine letzte Antwort.`, { keep: false });
 }
 let del = null;
 async function askDelete() {
@@ -198,7 +216,7 @@ const START = {
   doc: 'Dokument. Was möchtest du schreiben? Einen Brief, eine Liste oder eine Präsentation?',
   table: 'Tabelle. Was soll hinein? Für eine vorhandene Datei sag: Dateien.', pdf: 'PDF. Erzähl mir, was darin stehen soll. Für ein vorhandenes sag: Dateien.',
   idea: 'Erzähl einfach drauflos, auch mit Pausen. Danach denke ich gründlich mit.', mail: null };
-async function start(k) { open(null, k); if (k === 'mail') return ask('Welche neuen E-Mails habe ich? Nenne mir kurz die wichtigsten.'); if (await speak(START[k])) listen(); }
+async function start(k) { open(null, k); if (k === 'mail') return ask('Welche neuen E-Mails habe ich? Nenne mir kurz die wichtigsten.'); await speak(START[k]); }
 async function showFiles(p = 0) {
   run++; mute(); stopRec?.(true); try { S.all = await api('/api/files'); } catch (e) { return fail(e); } if (!S.all.length) { if (screen === 'home') open(null, 'free'); else work(); return speak('Es gibt noch keine Dateien.', { keep: false }); } page = p; drawFiles();
 }
@@ -291,27 +309,46 @@ const acts = {
   share() { if (!blob) return speak('Einen Moment noch, dann bitte noch einmal tippen.', { keep: false }); navigator.share({ files: [blob] }).catch(e => { if (e.name !== 'AbortError') speak('Teilen geht mit dieser Datei leider nicht. Tippe auf Ansehen.', { keep: false }); }); },
   open() { window.open('/files/' + cur.id, '_blank', 'noopener'); }, view() { viewer(cur); }, readit() { viewer(cur, true); },
   vback() { reading = 0; readOn.t = null; run++; mute(); fileView(cur); },
-  async edit() { if (!chat) open(null, look(cur.ext)[0]); else work(); const f = cur; if (await speak('Was soll ich ändern?')) { S.ctx = f; listen(); } },
+  async edit() { if (!chat) open(null, look(cur.ext)[0]); else work(); const f = cur; if (await speak('Was soll ich ändern?')) S.ctx = f; },
 };
 $('#pick').onchange = async e => {
   const f = e.target.files[0]; if (!f) return; if (!chat) open(null, 'free'); else work(); setPhase('think');
-  try { const m = await api('/api/files', { method: 'POST', headers: { 'x-name': encodeURIComponent(f.name) }, body: f }); files.push(m); drawRow(); S.ctx = m; if (await speak('Ich habe die Datei. Soll ich sie vorlesen oder etwas ändern?')) listen(); } catch (x) { fail(x); }
+  try { const m = await api('/api/files', { method: 'POST', headers: { 'x-name': encodeURIComponent(f.name) }, body: f }); files.push(m); drawRow(); S.ctx = m; await speak('Ich habe die Datei. Soll ich sie vorlesen oder etwas ändern?'); } catch (x) { fail(x); }
 };
 
 // ---------- Fehlertolerantes Tippen ----------
 // Zählt, wo der Finger aufsetzt. Verrutschen ist erlaubt, Doppeltipper und zweite Finger werden ignoriert.
 let down = null, lastTap = -1e4;
 function fire(b) { const now = performance.now(); if (now - lastTap < 700) return; lastTap = now; unlock(); const a = b.dataset.act; if (a.startsWith('t:')) start(a.slice(2)); else if (a.startsWith('f:')) fileView(S.all.find(f => f.id === a.slice(2))); else if (a.startsWith('c:')) resume(a.slice(2)); else acts[a]?.(); }
-addEventListener('pointerdown', e => { if (down) return; const b = e.target.closest?.('button'); if (b) { down = { b, id: e.pointerId }; b.classList.add('down'); } });
-addEventListener('pointerup', e => { if (!down || e.pointerId !== down.id) return; const { b } = down; down = null; b.classList.remove('down'); if (b.isConnected) fire(b); });
-addEventListener('pointercancel', () => { tap = null; down?.b.classList.remove('down'); down = null; });
+addEventListener('pointerdown', e => {
+  if (down || !e.isPrimary || e.button !== 0) return;
+  const b = e.target.closest?.('button'); if (!b) return;
+  const hold = b.dataset.act === 'talk' || (b.dataset.act === 'main' && phase === 'idle');
+  if (hold && performance.now() - lastTap < 700) return;
+  down = { b, id: e.pointerId, hold }; b.classList.add('down');
+  if (hold) app.setPointerCapture(e.pointerId);
+  if (hold) { lastTap = performance.now(); unlock(); if (b.dataset.act === 'talk') open(null, 'free'); listen(); }
+});
+addEventListener('pointerup', e => { if (!down || e.pointerId !== down.id) return; const { b, hold } = down; down = null; b.classList.remove('down'); if (hold) stopRec?.(false); else if (b.isConnected) fire(b); });
+addEventListener('pointercancel', e => { tap = null; if (!down || e.pointerId !== down.id) return; down.b.classList.remove('down'); if (down.hold) stopRec?.(true); down = null; });
 addEventListener('click', e => { const b = e.target.closest?.('button'); if (b && e.detail === 0) fire(b); }); // Screenreader und Tastatur
 addEventListener('contextmenu', e => e.preventDefault());
 // Externer Taster (Buzzer) sendet Leertaste oder Enter: löst immer die Hauptfunktion aus
-addEventListener('keydown', e => { if (e.repeat) return e.preventDefault(); if (e.key === 'Escape') { e.preventDefault(); return home(); } if (screen === 'view' && V.orig && (e.key === '+' || e.key === '-')) return zoomTo(V.z * (e.key === '+' ? 1.4 : 1 / 1.4), innerWidth / 2, innerHeight / 2); if ((e.key === ' ' || e.key === 'Enter') && document.activeElement === document.body) { e.preventDefault(); const b = $('#main') || $('.home .big') || $('[data-act=approve]'); if (b && b.dataset.act !== 'approve') fire(b); } });
+let holdKey = null;
+addEventListener('keydown', e => {
+  if (e.repeat) return e.preventDefault(); if (e.key === 'Escape') { e.preventDefault(); return home(); }
+  if (screen === 'view' && V.orig && (e.key === '+' || e.key === '-')) return zoomTo(V.z * (e.key === '+' ? 1.4 : 1 / 1.4), innerWidth / 2, innerHeight / 2);
+  if (e.key !== ' ' && e.key !== 'Enter') return;
+  const focused = document.activeElement, b = focused === document.body ? ($('#main') || $('.home .big')) : focused?.closest?.('button');
+  if (!b || !['main', 'talk'].includes(b.dataset.act)) return;
+  e.preventDefault(); if (holdKey) return;
+  if (b.dataset.act === 'talk' || phase === 'idle') { holdKey = e.key; unlock(); if (b.dataset.act === 'talk') open(null, 'free'); listen(); }
+  else if (phase === 'speak') acts.main();
+});
+addEventListener('keyup', e => { if (holdKey && e.key === holdKey) { e.preventDefault(); holdKey = null; stopRec?.(false); } });
 
 addEventListener('pagehide', () => stopRec?.(true));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (phase === 'listen') { stopRec?.(false); } } else if (AC && AC.state !== 'running') AC.resume().catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (phase === 'listen') { run++; stopRec?.(true); setPhase('idle'); } holdKey = null; } else if (AC && AC.state !== 'running') AC.resume().catch(() => {}); });
 
 (async () => {
   if (/^#[0-9a-f]{32}$/.test(location.hash)) { const code = location.hash.slice(1); history.replaceState(null, '', '/'); try { await post('/api/pair', { code }); } catch (e) { app.className = 'msg'; app.innerHTML = `<div class="say">${esc(e.message)}</div>`; return; } }

@@ -14,6 +14,7 @@ Ohne Docker (Node 22+): `npm ci && ADMIN_PIN=... MASTER_KEY=... npm start`. Zum 
 ## HTTPS ist Pflicht
 
 Browser geben das Mikrofon nur über HTTPS frei. Reverse Proxy davor (z. B. Zoraxy), Ziel `http://<host>:8080`.
+Das gilt auch für Microsoft Edge auf dem iPhone: Eine Adresse wie `http://192.168.0.99:8080` reicht für die Mikrofonaufnahme nicht.
 
 - `X-Forwarded-Proto: https` weitergeben, sonst fehlt dem Cookie das `Secure`-Attribut.
 - Proxy-Timeout auf mindestens 100 Sekunden, Upload-Limit auf 25 MB.
@@ -34,6 +35,10 @@ Browser geben das Mikrofon nur über HTTPS frei. Reverse Proxy davor (z. B. Zora
 5. Empfehlenswert: **Geführter Zugriff** (Bedienungshilfen). Damit verlässt niemand versehentlich die Seite.
 
 Mit Claude als Anbieter und OpenAI zum Zuhören werden beide Schlüssel gebraucht. Mit eigenem Whisper genügt der von Claude.
+
+## Sprechen
+
+Halte **Sprechen** gedrückt, sprich und lass die Fläche zum Senden los. Auch Leertaste oder Enter können gehalten werden. Nach dem Loslassen werden noch 200 Millisekunden aufgenommen, danach wird das Mikrofon freigegeben und die Aufnahme zur Spracherkennung gesendet. Vor dem Drücken wird nichts aufgenommen; erlaube den Mikrofonzugriff gegebenenfalls und halte danach erneut gedrückt. Nach einer Antwort oder Rückfrage musst du zum Antworten erneut drücken.
 
 E-Mail ist optional. Dafür ein App-Passwort verwenden. Anbieter, die nur noch OAuth zulassen (z. B. Microsoft 365), funktionieren in dieser Version nicht. Übliche Ports: IMAP 993, SMTP 465 oder 587.
 
