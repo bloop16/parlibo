@@ -9,7 +9,7 @@ const mock = http.createServer(async (q, r) => {
   if (q.url.includes('transcriptions')) { seen.push(s); return r.end('{"text":"Mach mir eine Tabelle"}'); }
   const b = JSON.parse(s); seen.push(b); const cl = q.url === '/v1/messages', L = (b.messages || b.input).at(-1), res = cl ? L.content?.[0]?.type === 'tool_result' && L.content[0].content : L.type === 'function_call_output' && L.output;
   if (typeof res === 'string') { try { xlsxId = JSON.parse(res).dateien?.find(f => f.name === 'Einkauf.xlsx')?.id || xlsxId; } catch {} }
-  const t = res ? '' : cl ? L.content[0].text : L.content, call = /Tabelle/.test(t) ? ['create_table', table] : /PDF/.test(t) ? ['create_document', pdf] : /Zelle A3/.test(t) && xlsxId ? ['edit_cells', { id: xlsxId, cells: [{ cell: 'A3', value: '=1+1' }] }] : /Präsentation|PowerPoint/.test(t) ? ['create_presentation', presentation] : null, say = res ? 'Fertig: ' + res : 'Hallo.';
+  const t = res ? '' : cl ? L.content[0].text : L.content, call = /Tabelle/.test(t) ? ['create_table', table] : /PDF/.test(t) ? ['create_document', pdf] : /Zelle A3/.test(t) && xlsxId ? ['edit_cells', { id: xlsxId, cells: [{ cell: 'A3', value: '=1+1' }] }] : /Objektformel/.test(t) && xlsxId ? ['edit_cells', { id: xlsxId, cells: [{ cell: 'A4', value: { formula: '1+1' } }] }] : /Präsentation|PowerPoint/.test(t) ? ['create_presentation', presentation] : null, say = res ? 'Fertig: ' + res : 'Hallo.';
   r.end(JSON.stringify(cl ? { stop_reason: 'x', content: call ? [{ type: 'thinking', thinking: '', signature: 'sig' }, { type: 'tool_use', id: 't1', name: call[0], input: call[1] }] : [{ type: 'text', text: say }] }
     : { status: 'completed', output: call ? [{ type: 'reasoning', id: 'r1', encrypted_content: 'e' }, { type: 'function_call', call_id: 'c1', name: call[0], arguments: JSON.stringify(call[1]) }] : [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: say }] }] }));
 }).listen(18099);
@@ -42,6 +42,9 @@ try {
     const edited = await say('Setze den Text in Zelle A3 auf =1+1', { chat: d.id }), editedFile = edited.files.at(-1);
     const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(await (await call('/files/' + editedFile.id)).arrayBuffer()));
     const literal = wb.getWorksheet('Tabelle').getCell('A3'); assert.equal(literal.value, '=1+1'); assert.equal(literal.formula, undefined);
+    const count = (await (await call('/api/files')).json()).length;
+    await say('Setze eine Objektformel A4', { chat: d.id });
+    assert.equal((await (await call('/api/files')).json()).length, count);
   }
   // Anbieterwechsel im selben Gespräch, zweites Gespräch getrennt, Neustart
   let l = await (await call('/api/chats')).json(); assert.equal(l.length, 2); const id = l[0].id;
