@@ -45,4 +45,4 @@ Volume `daten` **und** `MASTER_KEY` sichern. Ohne den Schlüssel lassen sich die
 
 ## Test
 
-`npm test` prüft Anmeldung, Schlüsselablage, Word, PDF, Excel, Gespräche, QR-Kopplung und Limits mit simulierten KI-Diensten, ohne Kosten.
+`npm test` prüft Anmeldung, Schlüsselablage, Claude und OpenAI, Gespräche nach einem Serverneustart, Word, PDF, Excel und PowerPoint, QR-Kopplung sowie Limits mit simulierten KI-Diensten, ohne Kosten. Der Test wartet auf die tatsächliche Erreichbarkeit des Servers statt auf eine feste Startzeit.
