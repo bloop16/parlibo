@@ -1,5 +1,5 @@
 // Ablauftest ohne echte Schlüssel: simuliert Claude und OpenAI. Aufruf: npm test
-import http from 'node:http'; import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict'; import JSZip from 'jszip'; import ExcelJS from 'exceljs'; import { WebSocketServer } from 'ws';
+import http from 'node:http'; import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import assert from 'node:assert/strict'; import JSZip from 'jszip'; import ExcelJS from 'exceljs'; import { WebSocketServer } from 'ws';
 const seen = [], table = { name: 'Einkauf', columns: [{ name: 'Artikel', type: 'text' }, { name: 'Menge', type: 'number' }, { name: 'Preis', type: 'currency' }, { name: 'Gesamt', type: 'currency', sum: true, calc: { op: 'multiply', of: ['Menge', 'Preis'] } }], rows: [['Brot', 2, 3.9, null], ['=1+1', 3, '1,10', null]] };
 const pdf = { name: 'Brief', format: 'both', letter: { recipient: 'Gemeinde Musterdorf\nHauptstraße 1\n6800 Musterdorf', subject: 'Parkplatz vor dem Haus' }, blocks: [{ type: 'heading', text: 'Größe & Übung' }, { type: 'paragraph', text: 'Sehr geehrte Damen und Herren, vor meinem Haus ist der Gehsteig kaputt. '.repeat(3) }, { type: 'list', items: ['Eins', 'Zwei'] }] };
 const presentation = { name: 'Garten', title: 'Mein Garten', slides: [{ title: 'Pflanzen', points: ['Kräuter', 'Gemüse'], notes: 'Im Frühling setzen.' }] };
@@ -44,6 +44,14 @@ try {
   await waitForServer();
   assert.equal((await fetch(U + '/admin')).status, 404); assert.equal((await fetch(U + '/admin.html')).status, 404); assert.equal((await fetch(U + '/api/admin/status')).status, 404);
   assert.equal((await fetch(A + '/api/state')).status, 404); assert.equal((await fetch(A + '/admin')).status, 200);
+  const indexResponse = await fetch(U + '/'), indexHtml = await indexResponse.text();
+  assert.equal(indexResponse.headers.get('cache-control'), 'no-store');
+  const appVersion = indexHtml.match(/app\.js\?v=([a-f0-9]{16})/); assert(appVersion, 'App-Skript trägt eine Dateiversion');
+  const expectedVersion = crypto.createHash('sha256'); for (const name of ['app.js', 'style.css', 'admin.js', 'admin.css']) expectedVersion.update(fs.readFileSync(new URL('../public/' + name, import.meta.url)));
+  assert.equal(appVersion[1], expectedVersion.digest('hex').slice(0, 16), 'Dateiversion hängt vom Inhalt ab');
+  assert(indexHtml.includes(`style.css?v=${appVersion[1]}`), 'Stylesheet trägt dieselbe Dateiversion');
+  assert.equal(await (await fetch(U + `/app.js?v=${appVersion[1]}`)).text(), fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'));
+  assert.match(await (await fetch(A + '/admin')).text(), /admin\.js\?v=[a-f0-9]{16}/);
   assert.equal((await call('/api/state')).status, 200); assert.equal((await call('/api/admin/config')).status, 401); assert.equal((await call('/api/admin/login', { pin: 'x' })).status, 403);
   assert.equal((await (await call('/api/admin/status')).json()).configured, false);
   assert.equal((await call('/api/admin/login', { pin: 'test-pin-1' }, { origin: 'https://evil.test' })).status, 403);

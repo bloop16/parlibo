@@ -9,6 +9,9 @@ if (PUBLIC_ORIGIN) {
 }
 if (PORT === ADMIN_PORT) throw new Error('PORT und ADMIN_PORT müssen unterschiedlich sein.');
 const sha = s => crypto.createHash('sha256').update(s).digest('hex'), same = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
+const assetHash = crypto.createHash('sha256');
+for (const name of ['app.js', 'style.css', 'admin.js', 'admin.css']) assetHash.update(fs.readFileSync(path.join(PUB, name)));
+const assetVersion = assetHash.digest('hex').slice(0, 16);
 
 let PIN = process.env.ADMIN_PIN || '';
 if (PIN.length < 8) {
@@ -268,7 +271,12 @@ const handler = isAdmin => async (q, r) => {
     }
     if (q.method === 'GET') {
       const n = u.pathname === '/' ? 'index.html' : u.pathname === '/admin' ? 'admin.html' : u.pathname.slice(1);
-      if (/^[\w.-]+$/.test(n) && fs.existsSync(path.join(PUB, n))) { r.writeHead(200, { 'content-type': MIME[n.split('.').pop()] || 'application/octet-stream', 'cache-control': 'no-cache' }); return fs.createReadStream(path.join(PUB, n)).pipe(r); }
+      if (/^[\w.-]+$/.test(n) && fs.existsSync(path.join(PUB, n))) {
+        const html = n === 'index.html' || n === 'admin.html';
+        r.writeHead(200, { 'content-type': MIME[n.split('.').pop()] || 'application/octet-stream', 'cache-control': html ? 'no-store' : 'no-cache' });
+        if (html) return r.end(fs.readFileSync(path.join(PUB, n), 'utf8').replaceAll('__ASSET_VERSION__', assetVersion));
+        return fs.createReadStream(path.join(PUB, n)).pipe(r);
+      }
     }
     throw new Err(404, 'Nicht gefunden.');
   } catch (e) {

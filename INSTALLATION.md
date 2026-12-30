@@ -61,6 +61,8 @@ Für **Vorlesen** kann neben der Gerätestimme und einem eigenen Dienst auch Ope
 
 Nach Änderungen an der Sprachausgabe die App in allen verwendeten Browsern neu laden.
 
+Parlibo versieht JavaScript und Stylesheets automatisch mit einer Inhaltsversion, damit Browser und Reverse-Proxys nach Aktualisierungen keine veralteten Dateien verwenden. Die HTML-Seiten dürfen vom Proxy nicht zwischengespeichert werden; Query-Parameter müssen für den Cache-Schlüssel berücksichtigt werden.
+
 ## 5. Netzwerk und HTTPS
 
 - Port **8081 ist ausschließlich für die Verwaltung**; auf App-Port 8080 werden weder `/admin` noch die Verwaltungs-API bereitgestellt.
