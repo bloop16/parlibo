@@ -1,17 +1,19 @@
 const $ = s => document.querySelector(s), app = $('#app');
 let S = {}, screen = '', phase = 'idle', last = '', files = [], page = 0, confirmData = null, run = 0, thinkTimer, countdown;
 let chat = null, deep = false, polling = 0; // chat = { id, kind, title }
-let rate = 1, AC, player = new Audio();
+let rate = 1, AC, player = new Audio(), audioSource;
 const icon = n => `<svg viewBox="0 0 48 48" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const btn = (act, ic, label, cls = '', extra = '') => `<button data-act="${act}" class="${cls}" ${extra}>${icon(ic)}<span>${label}</span></button>`;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+function within(promise, ms, message) { let timer; return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); })]).finally(() => clearTimeout(timer)); }
 
 async function api(url, opt = {}) {
   let r; try { r = await fetch(url, opt); } catch { throw new Error('Keine Verbindung. Bitte prüfe das Internet.'); }
   const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'Das hat nicht geklappt.'); e.status = r.status; throw e; } return j;
 }
 const post = (u, b = {}) => api(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+function diagnostic(event) { post('/api/diagnostic', { event }).catch(e => console.warn('Diagnose:', e.message)); }
 
 // ---------- Töne: jeder Zustand ist auch ohne Bildschirm erkennbar ----------
 function tone(list) { if (!AC) return; let t = AC.currentTime; for (const [f, d] of list) { const o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.22, t + .02); g.gain.linearRampToValueAtTime(0, t + d); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + d); t += d; } }
@@ -27,14 +29,14 @@ function unlock() {
 // ---------- Vorlesen, Satz für Satz ----------
 const sentences = t => t.split(/(?<=[.!?])\s+|\n+/).reduce((a, s) => { s = s.trim(); if (!s) return a; const p = a.at(-1); if (p && (p.length < 12 || /(\d|\b(z|B|Dr|Nr|ca|bzw|Hr|Fr|St|Mag|Ing))\.$/.test(p))) a[a.length - 1] = p + ' ' + s; else a.push(s); return a; }, []).flatMap(s => s.length > 220 ? s.match(/.{1,200}(?:\s|$)/g) || [s] : [s]);
 function voice() { const v = speechSynthesis.getVoices().filter(v => v.lang.replace('_', '-').startsWith('de')); return v.find(x => /natural|premium|enhanced|siri/i.test(x.name)) || v.find(x => x.lang.replace('_', '-') === 'de-AT') || v[0]; }
-const mute = () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); player.pause(); player.onended?.(); };
+const mute = () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); if (audioSource) { audioSource.stop(); audioSource = null; } player.pause(); player.onended?.(); };
 function sayDevice(t) { return new Promise(r => { if (!('speechSynthesis' in window)) return setTimeout(r, t.length * 60); const u = new SpeechSynthesisUtterance(t), v = voice(); u.lang = 'de-DE'; if (v) u.voice = v; u.rate = rate; const guard = setTimeout(r, 4000 + t.length * 170 / rate); u.onend = u.onerror = () => { clearTimeout(guard); r(); }; speechSynthesis.speak(u); }); }
 async function playbackLead() {
   if (!AC) return;
-  if (AC.state !== 'running') await AC.resume();
+  if (AC.state !== 'running') await within(AC.resume(), 3000, 'Audio konnte nicht aktiviert werden.');
   const source = AC.createBufferSource(); source.buffer = AC.createBuffer(1, Math.ceil(AC.sampleRate * .2), AC.sampleRate); source.connect(AC.destination);
-  await new Promise(resolve => { source.onended = resolve; source.start(); });
-  source.disconnect();
+  try { await within(new Promise(resolve => { source.onended = resolve; source.start(); }), 3000, 'Audio-Vorlauf wurde unterbrochen.'); }
+  finally { source.disconnect(); }
 }
 async function fetchTts(t) {
   try {
@@ -44,9 +46,31 @@ async function fetchTts(t) {
   } catch (error) { return { error }; }
 }
 function speechError(error) {
-  console.error('Sprachausgabe:', error); T.oops(); setPhase('idle');
+  diagnostic('audio-error'); console.error('Sprachausgabe:', error); T.oops(); setPhase('idle');
   $('#audio-error')?.remove(); const el = document.createElement('div'); el.id = 'audio-error'; el.setAttribute('role', 'alert');
   el.textContent = error.status === 409 ? error.message : 'Sprachausgabe fehlgeschlagen. Bitte die Betreuungsperson fragen.'; document.body.append(el);
+}
+async function playBlob(blob, me) {
+  if (AC && typeof AC.decodeAudioData === 'function') {
+    if (AC.state !== 'running') await within(AC.resume(), 3000, 'Audio konnte nicht aktiviert werden.');
+    const buffer = await AC.decodeAudioData(await blob.arrayBuffer());
+    if (me !== run) return;
+    const source = AC.createBufferSource(); audioSource = source; source.buffer = buffer; source.playbackRate.value = rate; source.connect(AC.destination); let started = false, timer;
+    try {
+      await new Promise((resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('Audio-Wiedergabe wurde unterbrochen.')), Math.max(15000, buffer.duration * 1000 / rate + 10000));
+        source.onended = () => { clearTimeout(timer); if (audioSource === source) audioSource = null; resolve(); }; source.start(); started = true;
+      });
+    } finally { clearTimeout(timer); if (audioSource === source) { audioSource = null; if (started) source.stop(); } source.disconnect(); }
+    return;
+  }
+  const url = URL.createObjectURL(blob); player.src = url; player.playbackRate = rate;
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Audio-Wiedergabe wurde unterbrochen.')), 120000);
+      player.onended = () => { clearTimeout(timer); resolve(); }; player.onerror = () => { clearTimeout(timer); reject(new Error('Audio konnte nicht abgespielt werden.')); }; player.play().catch(e => { clearTimeout(timer); reject(e); });
+    });
+  } finally { URL.revokeObjectURL(url); }
 }
 async function speak(text, { keep = true } = {}) {
   const me = ++run; mute(); if (keep) last = text;
@@ -58,9 +82,9 @@ async function speak(text, { keep = true } = {}) {
     if (S.tts !== 'device') {
       const { blob, error } = await next; next = i + 1 < list.length ? fetchTts(list[i + 1]) : null; if (me !== run) return false;
       if (error) { speechError(error); return false; }
-      const url = URL.createObjectURL(blob); player.src = url; player.playbackRate = rate;
-      try { await new Promise((resolve, reject) => { player.onended = resolve; player.onerror = () => reject(new Error('Audio konnte nicht abgespielt werden.')); player.play().catch(reject); }); }
-      catch (e) { if (me === run) speechError(e); return false; } finally { URL.revokeObjectURL(url); }
+      diagnostic('audio-start');
+      try { await playBlob(blob, me); } catch (e) { if (me === run) speechError(e); return false; }
+      diagnostic('audio-end');
       if (disclosure && i === 0) S.voiceDisclosure = true;
     } else await sayDevice(list[i]);
   }
@@ -117,9 +141,9 @@ function recognize() {
 }
 async function listen() {
   const me = ++run; mute(); unlock(); if (stopRec) stopRec(true); caption(''); setPhase('listen'); if (confirmData) caption('Sag Ja oder Nein.'); T.listen();
-  let text; try { text = await (S.stt === 'device' ? recognize() : record()); } catch (e) { return me === run && fail(e); }
+  let text; try { text = await (S.stt === 'device' ? recognize() : record()); } catch (e) { diagnostic('record-error'); return me === run && fail(e); }
   if (me !== run || text === null) return; if (!text) { setPhase('idle'); return speak('Ich habe nichts gehört. Halte Sprechen gedrückt und versuche es noch einmal.', { keep: false }); }
-  T.heard(); handle(text);
+  T.heard(); try { await handle(text); } catch (e) { if (me === run) fail(e); }
 }
 
 // ---------- Kurze Befehle wirken sofort, ohne KI ----------
@@ -143,14 +167,14 @@ async function handle(text) {
   if (/^((dieses |das )?gespräch löschen|lösch(e)? (dieses|das) gespräch)$/.test(c)) return askDelete();
   if (/^((meine |zeig mir (meine )?)?dateien|laden)( zeigen)?$/.test(c)) return showFiles();
   if (/^(datei )?öffnen$|^(öffne|zeig mir) (die|das) (datei|tabelle|pdf|dokument|brief|präsentation)$/.test(c) && files.length) { cur = files.at(-1); return viewer(cur); }
-  if (screen !== 'work') work(); ask(text);
+  if (screen !== 'work') work(); return ask(text);
 }
 function setRate(d, t) { rate = Math.min(1.6, Math.max(.5, rate + d)); try { localStorage.rate = rate; } catch {} return speak(t, { keep: false }); }
 async function ask(text) {
   if (S.ctx) { text += `\n[App: Es geht um die Datei "${S.ctx.name}", id ${S.ctx.id}]`; S.ctx = null; }
   const me = ++run; setPhase('think'); caption(''); let v;
   try { v = await post('/api/chat', { chat: chat?.id, kind: chat?.kind || 'free', think: deep, text }); } catch (e) { return me === run && fail(e); }
-  if (me !== run) return; chat = { id: v.id, kind: v.kind, title: v.title }; wait(v.id);
+  if (me !== run) return; chat = { id: v.id, kind: v.kind, title: v.title }; return wait(v.id);
 }
 // Ergebnis abfragen. Übersteht Bildschirmsperre und kurze Funklöcher.
 async function wait(id) {
@@ -162,7 +186,8 @@ async function wait(id) {
     if (me !== run) return; if (!v.busy) break;
   }
   clearInterval(thinkTimer); if ('speechSynthesis' in window) speechSynthesis.cancel(); const r = v.result || {}; files = v.files; if (r.error) return fail(new Error(r.error));
-  if (r.files.length) { T.done(); drawRow(); } if (r.confirm) return confirmMail(r.confirm);
+  if ((r.files || []).length) { T.done(); drawRow(); } if (r.confirm) return confirmMail(r.confirm);
+  if (!r.say) return fail(new Error('Es kam keine Antwort. Bitte versuche es noch einmal.'));
   setTimeout(() => api('/api/chat?id=' + id).then(x => { if (chat?.id === id && x.title) { chat.title = x.title; drawTitle(); } }).catch(() => {}), 4000);
   await speak(r.say);
 }
@@ -187,7 +212,7 @@ async function reject() { const id = confirmData?.id || countdown?.id; confirmDa
 // ---------- Bildschirme ----------
 const PH = { idle: ['mic', 'Sprechen', 'yellow'], listen: ['mic', 'Ich höre', 'green'], think: ['wait', 'Ich denke nach', 'blue'], speak: ['sound', 'Stopp', ''] };
 function setPhase(p) {
-  phase = p; if (p !== 'think') clearInterval(thinkTimer); if ((screen !== 'work' && !(screen === 'ask' && confirmData)) || countdown) return; const b = $('#main'); if (!b) return; let [ic, l, c] = PH[p]; if (p === 'think' && deep) [ic, l] = ['brain', 'Ich denke nach'];
+  phase = p; diagnostic(p); if (p !== 'think') clearInterval(thinkTimer); if ((screen !== 'work' && !(screen === 'ask' && confirmData)) || countdown) return; const b = $('#main'); if (!b) return; let [ic, l, c] = PH[p]; if (p === 'think' && deep) [ic, l] = ['brain', 'Ich denke nach'];
   b.className = 'big ' + c; b.innerHTML = `<i class="meter"></i>${icon(ic)}<span>${l}</span>${S.captions ? '<span class="cap"></span>' : ''}`; b.setAttribute('aria-label', { idle: 'Sprechen: gedrückt halten', listen: 'Ich höre zu. Zum Senden loslassen', think: 'Bitte warten', speak: 'Vorlesen stoppen' }[p]);
 }
 const caption = t => { const c = $('.cap'); if (c) c.textContent = t; };
@@ -196,8 +221,8 @@ const rowHtml = () => btn('home', 'back', 'Zurück') + btn('again', 'again', 'No
 function drawRow() { if (screen !== 'work' || countdown) return; document.querySelectorAll('#app>button:not(#main)').forEach(b => b.remove()); app.insertAdjacentHTML('beforeend', rowHtml()); }
 const drawTitle = () => { const t = $('.title'); if (t) t.textContent = chat?.title || NAMES[chat?.kind] || 'Neues Gespräch'; };
 function work() { screen = 'work'; app.className = 'work'; app.innerHTML = '<div class="title"></div><button id="main" data-act="main"></button>' + rowHtml(); drawTitle(); setPhase('idle'); }
-const NAMES = { doc: 'Neues Dokument', pdf: 'Neues PDF', table: 'Neue Tabelle', idea: 'Neue Gedanken', mail: 'E-Mail', free: 'Neues Gespräch' };
-const KIND = { doc: ['doc', 'blue'], pdf: ['pdf', 'rose'], table: ['table', 'green'], idea: ['idea', 'orange'], mail: ['mail', ''], free: ['chat', 'yellow'] };
+const NAMES = { doc: 'Neues Dokument', pdf: 'Neues PDF', table: 'Neue Tabelle', slides: 'Neue Präsentation', idea: 'Neue Gedanken', mail: 'E-Mail', free: 'Neues Gespräch' };
+const KIND = { doc: ['doc', 'blue'], pdf: ['pdf', 'rose'], table: ['table', 'green'], slides: ['slides', 'orange'], idea: ['idea', 'orange'], mail: ['mail', ''], free: ['chat', 'yellow'] };
 function open(id, kind) { chat = id ? { id, kind } : { id: null, kind }; files = []; last = ''; S.ctx = null; if (!id) deep = kind === 'idea'; work(); }
 async function setDeep(v) {
   deep = v; if (chat?.id) post('/api/chat/think', { id: chat.id, think: v }).catch(() => {}); drawRow(); if (phase === 'think') return;
@@ -206,7 +231,15 @@ async function setDeep(v) {
 function home() {
   reading = 0; run++; mute(); stopRec?.(true); if (countdown || confirmData) { const id = (countdown || confirmData).id; countdown = confirmData = null; post('/api/confirm', { id, yes: false }).catch(() => {}); }
   phase = 'idle'; clearInterval(thinkTimer); chat = null; files = []; S.ctx = null; screen = 'home'; app.className = 'home' + (S.mail ? ' five' : '');
-  app.innerHTML = btn('t:doc', 'doc', 'Dokument', 'blue') + btn('t:pdf', 'pdf', 'PDF', 'rose') + btn('t:table', 'table', 'Tabelle', 'green') + btn('t:idea', 'idea', 'Gedanken', 'orange') + (S.mail ? btn('t:mail', 'mail', 'E-Mail') : '') + btn('talk', 'mic', 'Sprechen', 'big yellow') + btn('chats', 'chat', 'Gespräche', 'low') + btn('allfiles', 'file', 'Dateien', 'low');
+  app.innerHTML = btn('talk', 'mic', 'Neues Gespräch', 'big yellow') + btn('chats', 'chat', 'Gespräche', 'blue') + btn('documents', 'file', 'Dokumente', 'green') + btn('t:idea', 'idea', 'Gedanken', 'orange') + (S.mail ? btn('t:mail', 'mail', 'E-Mail', 'rose') : '');
+}
+function documents() {
+  run++; mute(); stopRec?.(true); screen = 'documents'; app.className = 'menu';
+  app.innerHTML = btn('doccreate', 'doc', 'Erstellen', 'blue') + btn('docread', 'sound', 'Vorlesen', 'green') + btn('docedit', 'mic', 'Bearbeiten', 'yellow') + btn('allfiles', 'file', 'Dateien') + btn('docload', 'load', 'Laden') + btn('home', 'back', 'Zurück');
+}
+function docCreate() {
+  screen = 'doccreate'; app.className = 'menu';
+  app.innerHTML = btn('t:doc', 'doc', 'Dokument', 'blue') + btn('t:pdf', 'pdf', 'PDF', 'rose') + btn('t:table', 'table', 'Tabelle', 'green') + btn('t:slides', 'slides', 'Präsentation', 'orange') + btn('documents', 'back', 'Zurück');
 }
 // Listen: immer drei große Zeilen, kein Scrollen
 const day = t => { const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return d <= 0 ? 'heute' : d === 1 ? 'gestern' : d < 7 ? new Date(t).toLocaleDateString('de-AT', { weekday: 'long' }) : new Date(t).toLocaleDateString('de-AT', { day: 'numeric', month: 'long' }); };
@@ -223,6 +256,18 @@ async function resume(id) {
   last = v.result?.say || ''; if (v.result?.confirm) return confirmMail(v.result.confirm);
   await speak(`Weiter mit: ${v.title || 'diesem Gespräch'}. Mit Nochmal hörst du meine letzte Antwort.`, { keep: false });
 }
+let historyChat, historyPage = 0;
+async function showHistory(id) {
+  run++; mute(); stopRec?.(true);
+  try { historyChat = await api('/api/chat?id=' + encodeURIComponent(id) + '&history=1'); }
+  catch (e) { return fail(e); }
+  historyPage = 0; drawHistory();
+}
+function drawHistory() {
+  const messages = historyChat.history, m = messages[historyPage]; screen = 'history'; app.className = 'history';
+  app.innerHTML = `<div class="history-title">${esc(historyChat.title || 'Gespräch')} · ${messages.length ? historyPage + 1 : 0}/${messages.length}</div><div class="history-text" tabindex="0"><b>${m ? (m.role === 'user' ? 'Du' : 'Parlibo') : 'Noch kein Verlauf'}</b><p>${esc(m?.text || '')}</p></div>` + btn('historyprev', 'back', 'Vorherige') + btn('historynext', 'again', 'Nächste') + btn('historyresume', 'mic', 'Fortsetzen', 'yellow') + btn('chats', 'back', 'Zurück');
+  const prev = $('[data-act="historyprev"]'), next = $('[data-act="historynext"]'); prev.disabled = historyPage <= 0; next.disabled = historyPage >= messages.length - 1;
+}
 let del = null;
 async function askDelete() {
   if (!chat?.id) return speak('Dieses Gespräch ist noch leer.', { keep: false }); del = chat; screen = 'ask'; app.className = 'ask';
@@ -232,15 +277,18 @@ async function askDelete() {
 const START = {
   doc: 'Dokument. Was möchtest du schreiben? Einen Brief, eine Liste oder eine Präsentation?',
   table: 'Tabelle. Was soll hinein? Für eine vorhandene Datei sag: Dateien.', pdf: 'PDF. Erzähl mir, was darin stehen soll. Für ein vorhandenes sag: Dateien.',
+  slides: 'Präsentation. Was möchtest du zeigen?',
   idea: 'Erzähl einfach drauflos, auch mit Pausen. Danach denke ich gründlich mit.', mail: null };
 async function start(k) { open(null, k); if (k === 'mail') return ask('Welche neuen E-Mails habe ich? Nenne mir kurz die wichtigsten.'); await speak(START[k]); }
-async function showFiles(p = 0) {
-  run++; mute(); stopRec?.(true); try { S.all = await api('/api/files'); } catch (e) { return fail(e); } if (!S.all.length) { if (screen === 'home') open(null, 'free'); else work(); return speak('Es gibt noch keine Dateien.', { keep: false }); } page = p; drawFiles();
+let fileMode = 'browse';
+async function showFiles(p = 0, mode = 'browse') {
+  fileMode = mode;
+  run++; mute(); stopRec?.(true); try { S.all = await api('/api/files'); } catch (e) { return fail(e); } if (!S.all.length) { if (screen !== 'documents') { if (screen === 'home') open(null, 'free'); else work(); } return speak('Es gibt noch keine Dateien. Unter Laden kannst du eine Datei auswählen.', { keep: false }); } page = p; drawFiles();
 }
 const look = e => /ppt/.test(e) ? ['slides', 'orange', 'Präsentation'] : /xls|csv/.test(e) ? ['table', 'green', 'Tabelle'] : e === 'pdf' ? ['pdf', 'rose', 'PDF'] : ['doc', 'blue', 'Dokument'];
 function drawFiles() {
   screen = 'files'; app.className = 'files'; const l = S.all.slice(page * 3, page * 3 + 3), more = S.all.length > 3;
-  app.innerHTML = [0, 1, 2].map(i => l[i] ? btn('f:' + l[i].id, look(l[i].ext)[0], esc(l[i].name.replace(/\.\w+$/, '')), 'row ' + look(l[i].ext)[1]) : '<div class="row"></div>').join('') + btn(chat ? 'towork' : 'home', 'back', 'Zurück') + (more ? btn('more', 'again', 'Weitere') : '<div></div>');
+  app.innerHTML = [0, 1, 2].map(i => l[i] ? btn('f:' + l[i].id, look(l[i].ext)[0], esc(l[i].name.replace(/\.\w+$/, '')), 'row ' + look(l[i].ext)[1]) : '<div class="row"></div>').join('') + btn(chat ? 'towork' : 'documents', 'back', 'Zurück') + (more ? btn('more', 'again', 'Weitere') : '<div></div>');
   speak(l.map(f => look(f.ext)[2] + ' ' + f.name.replace(/\.\w+$/, '')).join('. ') + '.', { keep: false });
 }
 let cur, blob = null;
@@ -251,14 +299,19 @@ function fileView(f) {
   app.innerHTML = `<div class="say">${esc(f.name.replace(/\.\w+$/, ''))} (${look(f.ext)[2]})</div>` + btn('view', 'eye', 'Ansehen', 'green') + btn('readit', 'sound', 'Vorlesen') + (canShare ? btn('share', 'share', 'Teilen', 'blue') : btn('open', 'load', 'Speichern', 'blue')) + btn('edit', 'mic', 'Ändern', 'yellow') + btn('allfiles', 'back', 'Alle Dateien');
   if (canShare) fetch('/files/' + f.id).then(r => r.ok ? r.blob() : null).then(b => { if (b && cur === f) blob = new File([b], f.name, { type: b.type }); }).catch(() => {});
 }
+function selectFile(f) {
+  if (fileMode === 'read') return viewer(f, true);
+  if (fileMode === 'edit') { cur = f; return acts.edit(); }
+  return fileView(f);
+}
 // ---------- Betrachter: Original mit voller Formatierung. Zwei Finger vergrößern, ein Finger verschiebt, Doppeltipp zoomt ----------
 let D = null, V = {}, reading = 0, font = innerWidth < 600 ? 28 : 38; try { font = +localStorage.schrift || font; } catch {}
 async function viewer(f, read) {
   cur = f; run++; mute(); stopRec?.(true); reading = 0; screen = 'view'; app.className = 'msg'; app.innerHTML = `<div class="say">${icon('wait')}<br>Ich öffne die Datei</div>`; T.tick();
-  let d; try { d = await api('/api/view?id=' + f.id); } catch (e) { if (screen !== 'view') return; fileView(f); T.oops(); return speak(e.message, { keep: false }); } if (screen !== 'view' || cur !== f) return;
+  let d; try { d = await api('/api/view?id=' + f.id + (read ? '&text=1' : '')); } catch (e) { if (screen !== 'view') return; fileView(f); T.oops(); return speak(e.message, { keep: false }); } if (screen !== 'view' || cur !== f) return;
   D = d; V = { z: 1, orig: !read && d.pages.length > 0 }; app.className = 'view'; app.innerHTML = `<div id="doc" class="doc ${V.orig ? 'orig' : 'text'}" tabindex="0"></div>` + btn('vback', 'back', 'Zurück');
   V.orig ? drawPages() : drawText();
-  if (!read) return; if (d.blocks.length) return readOn(0); fileView(f); speak('In dieser Datei ist kein lesbarer Text, nur Bilder. Tippe auf Ansehen, dort kannst du sie vergrößern.', { keep: false });
+  if (!read) return; if (d.blocks.length) return readOn(0); fileView(f); speak('Ich konnte keinen Text finden. Vielleicht besteht die Datei nur aus Bildern. Tippe auf Ansehen, dort kannst du sie vergrößern.', { keep: false });
 }
 // Original: Seiten als Bilder in einer gemeinsamen Fläche, deren Breite der Zoom bestimmt
 function drawPages() {
@@ -330,32 +383,33 @@ async function pairCode() {
 
 const acts = {
   paircode: pairCode, main() { if (phase === 'listen') stopRec?.(false); else if (phase === 'speak') { run++; mute(); setPhase('idle'); } else if (phase === 'idle') listen(); },
-  talk() { open(null, 'free'); listen(); }, home, towork: work, deep() { setDeep(!deep); }, chats() { showChats(); }, morechats() { showChats((page + 1) % Math.ceil(S.chats.length / 3)); },
+  talk() { open(null, 'free'); }, home, documents, doccreate: docCreate, docread() { showFiles(0, 'read'); }, docedit() { showFiles(0, 'edit'); }, docload() { $('#pick').value = ''; $('#pick').click(); }, towork: work, deep() { setDeep(!deep); }, chats() { showChats(); }, morechats() { showChats((page + 1) % Math.ceil(S.chats.length / 3)); },
+  historyprev() { if (historyPage > 0) { historyPage--; drawHistory(); } }, historynext() { if (historyPage < historyChat.history.length - 1) { historyPage++; drawHistory(); } }, historyresume() { resume(historyChat.id); },
   delno() { del = null; work(); speak('Gut, es bleibt.', { keep: false }); }, delyes() { const id = del?.id; del = null; home(); post('/api/chat/delete', { id }).then(() => { T.done(); sayDevice('Gelöscht.'); }).catch(fail); }, halt: reject, approve, reject,
   again() { if (phase !== 'think') { stopRec?.(true); speak(last || 'Es gibt noch nichts zum Wiederholen.'); } }, load() { run++; mute(); stopRec?.(true); setPhase('idle'); $('#pick').value = ''; $('#pick').click(); },
   lastfile() { stopRec?.(true); fileView(files.at(-1)); }, more() { page = (page + 1) % Math.ceil(S.all.length / 3); drawFiles(); }, allfiles() { showFiles(); },
   share() { if (!blob) return speak('Einen Moment noch, dann bitte noch einmal tippen.', { keep: false }); navigator.share({ files: [blob] }).catch(e => { if (e.name !== 'AbortError') speak('Teilen geht mit dieser Datei leider nicht. Tippe auf Ansehen.', { keep: false }); }); },
   open() { window.open('/files/' + cur.id, '_blank', 'noopener'); }, view() { viewer(cur); }, readit() { viewer(cur, true); },
   vback() { reading = 0; readOn.t = null; run++; mute(); fileView(cur); },
-  async edit() { if (!chat) open(null, look(cur.ext)[0]); else work(); const f = cur; if (await speak('Was soll ich ändern?')) S.ctx = f; },
+  async edit() { const f = cur; if (!chat) open(null, 'doc'); else work(); if (await speak(f.ext === 'pdf' ? 'Ein PDF kann ich nicht direkt ändern. Ich kann eine neue Fassung erstellen. Was soll sich ändern?' : 'Was soll ich ändern?')) S.ctx = f; },
 };
 $('#pick').onchange = async e => {
-  const f = e.target.files[0]; if (!f) return; if (!chat) open(null, 'free'); else work(); setPhase('think');
-  try { const m = await api('/api/files', { method: 'POST', headers: { 'x-name': encodeURIComponent(f.name) }, body: f }); files.push(m); drawRow(); S.ctx = m; await speak('Ich habe die Datei. Soll ich sie vorlesen oder etwas ändern?'); } catch (x) { fail(x); }
+  const f = e.target.files[0], fromDocuments = screen === 'documents'; if (!f) return; if (!fromDocuments) { if (!chat) open(null, 'free'); else work(); setPhase('think'); }
+  try { const m = await api('/api/files', { method: 'POST', headers: { 'x-name': encodeURIComponent(f.name) }, body: f }); if (fromDocuments) return fileView(m); files.push(m); drawRow(); S.ctx = m; await speak('Ich habe die Datei. Soll ich sie vorlesen oder etwas ändern?'); } catch (x) { fail(x); }
 };
 
 // ---------- Fehlertolerantes Tippen ----------
 // Zählt, wo der Finger aufsetzt. Verrutschen ist erlaubt, Doppeltipper und zweite Finger werden ignoriert.
 let down = null, lastTap = -1e4;
-function fire(b) { const now = performance.now(); if (now - lastTap < 700) return; lastTap = now; const a = b.dataset.act; if (a !== 'paircode') unlock(); if (a.startsWith('t:')) start(a.slice(2)); else if (a.startsWith('f:')) fileView(S.all.find(f => f.id === a.slice(2))); else if (a.startsWith('c:')) resume(a.slice(2)); else acts[a]?.(); }
+function fire(b) { const now = performance.now(); if (now - lastTap < 700 || b.disabled) return; lastTap = now; const a = b.dataset.act; if (a !== 'paircode') unlock(); if (a.startsWith('t:')) start(a.slice(2)); else if (a.startsWith('f:')) selectFile(S.all.find(f => f.id === a.slice(2))); else if (a.startsWith('c:')) showHistory(a.slice(2)); else acts[a]?.(); }
 addEventListener('pointerdown', e => {
   if (down || !e.isPrimary || e.button !== 0) return;
   const b = e.target.closest?.('button'); if (!b) return;
-  const hold = b.dataset.act === 'talk' || (b.dataset.act === 'main' && phase === 'idle');
+  const hold = b.dataset.act === 'main' && phase === 'idle';
   if (hold && performance.now() - lastTap < 700) return;
   down = { b, id: e.pointerId, hold }; b.classList.add('down');
   if (hold) app.setPointerCapture(e.pointerId);
-  if (hold) { lastTap = performance.now(); unlock(); if (b.dataset.act === 'talk') open(null, 'free'); listen(); }
+  if (hold) { lastTap = performance.now(); unlock(); listen(); }
 });
 addEventListener('pointerup', e => { if (!down || e.pointerId !== down.id) return; const { b, hold } = down; down = null; b.classList.remove('down'); if (hold) stopRec?.(false); else if (b.isConnected) fire(b); });
 addEventListener('pointercancel', e => { tap = null; if (!down || e.pointerId !== down.id) return; down.b.classList.remove('down'); if (down.hold) stopRec?.(true); down = null; });
@@ -368,9 +422,10 @@ addEventListener('keydown', e => {
   if (screen === 'view' && V.orig && (e.key === '+' || e.key === '-')) return zoomTo(V.z * (e.key === '+' ? 1.4 : 1 / 1.4), innerWidth / 2, innerHeight / 2);
   if (e.key !== ' ' && e.key !== 'Enter') return;
   const focused = document.activeElement, b = focused === document.body ? ($('#main') || $('.home .big')) : focused?.closest?.('button');
-  if (!b || !['main', 'talk'].includes(b.dataset.act)) return;
+  if (b?.dataset.act === 'talk') { e.preventDefault(); acts.talk(); return; }
+  if (!b || b.dataset.act !== 'main') return;
   e.preventDefault(); if (holdKey) return;
-  if (b.dataset.act === 'talk' || phase === 'idle') { holdKey = e.key; unlock(); if (b.dataset.act === 'talk') open(null, 'free'); listen(); }
+  if (phase === 'idle') { holdKey = e.key; unlock(); listen(); }
   else if (phase === 'speak') acts.main();
 });
 addEventListener('keyup', e => { if (holdKey && e.key === holdKey) { e.preventDefault(); holdKey = null; stopRec?.(false); } });

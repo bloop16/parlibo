@@ -82,6 +82,15 @@ try {
   await call('/api/admin/config', { anthropicKey: 'sk-geheim-1234', openaiKey: 'sk-oai-5678', stt: 'openai', userName: 'Hans Muster', sender: 'Hans Muster\nGartenweg 3\n6800 Musterdorf', place: 'Musterdorf' });
   const c = await (await call('/api/admin/config')).text(); assert(!c.includes('geheim')); assert(!c.includes('adminAccount')); assert(!c.includes('loginLock')); assert(!c.includes(credentials.password)); assert(!fs.readFileSync(path.join(dir, 'config.enc')).includes('geheim'));
   await call('/api/admin/pair', {}); assert.equal((await call('/api/state')).status, 200);
+  assert.equal((await call('/api/admin/diagnostics', { action: 'start' })).status, 200);
+  await call('/api/diagnostic', { event: 'audio-error', text: 'vertraulicher Beispieltext' });
+  let diag = await (await call('/api/admin/diagnostics')).json();
+  assert(diag.until > Date.now()); assert(diag.events.some(e => e.event === 'audio-error')); assert(!JSON.stringify(diag).includes('vertraulicher'));
+  assert(!fs.readFileSync(path.join(dir, 'diagnostics.enc')).includes('vertraulicher'));
+  await call('/api/admin/diagnostics', { action: 'stop' }); await call('/api/admin/diagnostics', { action: 'clear' });
+  await call('/api/diagnostic', { event: 'audio-error' }); diag = await (await call('/api/admin/diagnostics')).json(); assert.equal(diag.events.length, 0);
+  const expiry = spawnSync(process.execPath, ['--input-type=module', '-e', "import fs from 'node:fs'; import path from 'node:path'; import {cfg,DATA} from './lib/store.js'; import {diagnostic,diagnostics} from './lib/diagnostics.js'; let now=Date.now(); Date.now=()=>now; cfg.debugUntil=now+90000000; diagnostic('audio-error'); if(diagnostics().length!==1) process.exit(1); now+=86400001; if(diagnostics().length||fs.existsSync(path.join(DATA,'diagnostics.enc'))) process.exit(2);"], { env: { ...env, DATA_DIR: path.join(dir, 'expiry') }, encoding: 'utf8' });
+  assert.equal(expiry.status, 0, 'Diagnoseeinträge laufen nach 24 Stunden ab: ' + expiry.stderr);
   assert.equal((await call('/api/admin/config', { tts: 'openai', openaiVoice: 'marin' })).status, 200);
   assert.equal((await (await call('/api/state')).json()).tts, 'openai');
   assert.equal((await call('/api/tts', { text: 'Hallo', tts: 'custom' })).status, 409, 'veraltete Browsereinstellung erzeugt keine unerwartete KI-Stimme');
@@ -113,6 +122,11 @@ try {
   // Anbieterwechsel im selben Gespräch, zweites Gespräch getrennt, Neustart
   let l = await (await call('/api/chats')).json(); assert.equal(l.length, 2); const id = l[0].id;
   await call('/api/admin/config', { provider: 'anthropic' }); const w = await say('Hallo', { chat: id }); assert(w.say, JSON.stringify(w)); assert.equal(w.v.files.length, 5);
+  const transcript = await (await call('/api/chat?id=' + id + '&history=1')).json();
+  assert(transcript.history.some(m => m.role === 'user' && m.text === 'Hallo'));
+  assert(transcript.history.some(m => m.role === 'assistant' && m.text === 'Hallo.'));
+  assert(transcript.history.every(m => Object.keys(m).sort().join(',') === 'role,text'));
+  assert(!('history' in await (await call('/api/chat?id=' + id)).json()));
   const neu = await say('Hallo'); assert.equal(seen.filter(b => b.tools).at(-1).messages.length, 1, 'neues Gespräch kennt das alte nicht');
   assert.equal((await Promise.all([call('/api/chat', { text: 'a', chat: id }), call('/api/chat', { text: 'b', chat: id })])).map(r => r.status).sort().join(), '200,409');
   await new Promise(r => setTimeout(r, 400)); await new Promise(resolve => { p.once('exit', resolve); p.kill(); }); p = boot(); await waitForServer();
@@ -120,6 +134,7 @@ try {
   await call('/api/chat/delete', { id: neu.id }); assert.equal((await call('/api/chat?id=' + neu.id)).status, 404); assert.equal((await call('/api/admin/config')).status, 401); assert.equal((await call('/api/admin/login', credentials)).status, 200);
   assert.equal((await (await call('/api/stt', new Uint8Array(10), { 'content-type': 'audio/webm' })).json()).text, 'Mach mir eine Tabelle'); assert(seen.at(-1).includes('gpt-transcribe'));
   const up = await (await call('/api/files', new Uint8Array(fs.readFileSync(path.join(dir, 'a.pdf'))), { 'x-name': encodeURIComponent('Größe.pdf') })).json(); assert.equal(up.name, 'Größe.pdf');
+  const readView = await (await call('/api/view?id=' + up.id + '&text=1')).json(); assert(readView.blocks.length, 'PDF-Text ist ohne Originalvorschau lesbar'); assert.deepEqual(readView.pages, []);
   assert.equal((await call('/api/files', new Uint8Array(1), { 'x-name': 'x.exe' })).status, 415);
   assert.equal((await call('/api/confirm', { id: 'x', yes: true })).status, 410); assert.equal((await call('/..%2fserver.js')).status, 404);
   const inv = await (await call('/api/admin/invite', { origin: 'http://x.test' })).json(), code = inv.url.split('#')[1], alt = ck; ck = ''; assert(inv.svg.includes('<svg')); assert(inv.url.startsWith(U + '/#'));

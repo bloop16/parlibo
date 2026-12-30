@@ -12,6 +12,7 @@ async function load() {
   for (const el of F.elements) { if (!el.name) continue; if (el.type === 'checkbox') el.checked = c[el.name]; else if (KEYS.includes(el.name)) { el.value = ''; el.placeholder = c[el.name] ? `hinterlegt (${c[el.name]}), leer lassen = behalten` : 'noch nicht hinterlegt'; } else el.value = c[el.name]; }
   $('#app-link').href = c.appOrigin; $('#pair').hidden = new URL(c.appOrigin).hostname !== location.hostname;
   $('#dev').textContent = `${c.gekoppelt ? 'Dieses Gerät ist gekoppelt.' : 'Dieses Gerät ist noch nicht gekoppelt.'} Gekoppelt insgesamt: ${c.devices}. Anfragen heute: ${c.usage}.`;
+  await loadDiagnostics();
 }
 const save = () => api('/api/admin/config', Object.fromEntries([...F.elements].filter(e => e.name).map(e => [e.name, e.type === 'checkbox' ? e.checked : e.value])));
 $('#login').onsubmit = safe(async () => {
@@ -29,6 +30,14 @@ $('#account').onsubmit = safe(async () => {
 });
 F.onsubmit = safe(async () => { await save(); await load(); msg('Gespeichert.'); });
 $('#test').onclick = safe(async () => { await save(); await load(); msg('Teste …'); const r = await api('/api/admin/test', {}); msg(Object.entries(r).map(([k, v]) => `${k}: ${v}`).join('\n')); });
+async function loadDiagnostics() {
+  const d = await api('/api/admin/diagnostics');
+  $('#diag-status').textContent = d.until > Date.now() ? `Aktiv bis ${new Date(d.until).toLocaleString('de-AT')}.` : 'Diagnose ist ausgeschaltet.';
+  const labels = { listen: 'Aufnahme', think: 'Verarbeitung', speak: 'Vorlesen', idle: 'Bereit', 'audio-start': 'Audio gestartet', 'audio-end': 'Audio beendet', 'audio-error': 'Audiofehler', 'record-error': 'Aufnahmefehler', 'ai-done': 'KI fertig', 'ai-error': 'KI-Fehler', stt: 'Spracherkennung', tts: 'Sprachausgabe', chat: 'Gesprächsanfrage', view: 'Dokumentansicht' };
+  $('#diag-log').textContent = d.events.map(e => `${new Date(e.time).toLocaleString('de-AT')}  ${labels[e.event] || 'Unbekannt'}${e.status ? `  HTTP ${e.status}` : ''}${e.ms !== undefined ? `  ${e.ms} ms` : ''}`).join('\n') || 'Keine Einträge.';
+}
+for (const action of ['start', 'stop', 'clear']) $(`#diag-${action}`).onclick = safe(async () => { await api('/api/admin/diagnostics', { action }); await loadDiagnostics(); msg(''); });
+$('#diag-refresh').onclick = safe(async () => { await loadDiagnostics(); msg(''); });
 $('#pair').onclick = safe(async () => { await api('/api/admin/pair', {}); await load(); msg('Gekoppelt. Dieses Gerät öffnet ab jetzt direkt Parlibo.'); });
 $('#invite').onclick = safe(async () => { const r = await api('/api/admin/invite', {}); $('#qr').hidden = false; $('#qr img').src = 'data:image/svg+xml,' + encodeURIComponent(r.svg); $('#pair-code').textContent = r.code; $('#link').textContent = r.url; msg(''); });
 $('#forget').onclick = safe(async () => { if (!confirm('Alle Gespräche endgültig löschen? Dateien bleiben erhalten.')) return; await api('/api/admin/forget', {}); msg('Alle Gespräche sind gelöscht.'); });

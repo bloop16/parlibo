@@ -90,16 +90,18 @@ test('Wiedergabe beginnt mit 200 Millisekunden Stille', async () => {
   let frames;
   const context = vm.createContext({
     AC: { state: 'running', sampleRate: 48000, destination: {}, createBuffer: (channels, count) => { frames = count; return {}; }, createBufferSource: () => ({ connect() {}, disconnect() {}, start() { queueMicrotask(() => this.onended()); } }) },
+    within: promise => promise,
   });
   vm.runInContext(`${lead}; globalThis.playbackLead = playbackLead;`, context);
   await context.playbackLead();
   assert.equal(frames, 9600);
 });
 
-function speechHarness(fail) {
+function speechHarness(fail, useAudioContext = false) {
   const speech = source.slice(source.indexOf('async function fetchTts'), source.indexOf('// ---------- Gedrückt'));
-  const calls = [], errors = [], captions = [];
+  const calls = [], errors = [], captions = [], audio = [];
   const player = { pause() {}, play() { queueMicrotask(() => this.onended()); return Promise.resolve(); } };
+  const AC = useAudioContext ? { state: 'running', destination: {}, decodeAudioData: async () => ({ duration: 1 }), createBufferSource: () => ({ playbackRate: {}, connect() {}, disconnect() {}, stop() {}, start() { audio.push('start'); queueMicrotask(() => this.onended()); } }) } : null;
   const context = vm.createContext({
     fetch: async (url, opt) => {
       calls.push(JSON.parse(opt.body).text);
@@ -107,11 +109,11 @@ function speechHarness(fail) {
     },
     document: { createElement: () => ({ setAttribute() {} }), body: { append: el => errors.push(el.textContent) } },
     $: () => null, URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} }, player,
-    S: { tts: 'openai' }, rate: 1, AC: null, run: 0, last: '', mute() {}, session() {}, setPhase() {}, caption: text => captions.push(text),
-    sentences: text => text.match(/[^.]+\./g).map(s => s.trim()), playbackLead: async () => {}, T: { oops() {} }, console,
+    S: { tts: 'openai' }, rate: 1, AC, audioSource: null, run: 0, last: '', mute() {}, session() {}, setPhase() {}, caption: text => captions.push(text),
+    sentences: text => text.match(/[^.]+\./g).map(s => s.trim()), playbackLead: async () => {}, diagnostic() {}, within: promise => promise, setTimeout, clearTimeout, T: { oops() {} }, console,
   });
   vm.runInContext(`${speech}; globalThis.speak = speak;`, context);
-  return { context, calls, errors, captions };
+  return { context, calls, errors, captions, audio };
 }
 test('OpenAI-Stimme nennt sich KI-Stimme und spielt den angeforderten Text ab', async () => {
   const { context, calls, captions } = speechHarness(false);
@@ -120,6 +122,11 @@ test('OpenAI-Stimme nennt sich KI-Stimme und spielt den angeforderten Text ab', 
   assert.deepEqual(captions, calls);
   assert.equal(await context.speak('Nochmals.'), true);
   assert.equal(calls.at(-1), 'Nochmals.');
+});
+test('OpenAI-Audio wird über den freigeschalteten Audiokontext abgespielt', async () => {
+  const { context, audio } = speechHarness(false, true);
+  assert.equal(await context.speak('Hallo.'), true);
+  assert.deepEqual(audio, ['start', 'start']);
 });
 test('Fehler bei der OpenAI-Stimme werden sichtbar statt still verschluckt', async () => {
   const { context, errors } = speechHarness(true);

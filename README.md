@@ -36,9 +36,15 @@ Für die OpenAI-Stimme in der Verwaltung unter **Vorlesen** „OpenAI“ und ein
 
 ## Bedienung
 
-**Sprechen** gedrückt halten, sprechen und zum Senden loslassen. Die Aufnahme läuft noch 200 Millisekunden nach und das Mikrofon wird anschließend freigegeben. Vor dem Drücken wird nichts aufgenommen. Nach einer Antwort oder Rückfrage erneut drücken. Auch Leertaste oder Enter können als Taster gehalten werden.
+Auf **Neues Gespräch** tippen. Darin **Sprechen** gedrückt halten, sprechen und zum Senden loslassen. Die Aufnahme läuft noch 200 Millisekunden nach und das Mikrofon wird anschließend freigegeben. Vor dem Drücken wird nichts aufgenommen. Nach einer Antwort oder Rückfrage erneut drücken. Auch Leertaste oder Enter können als Taster gehalten werden.
+
+Unter **Gespräche** zeigt eine Auswahl den bisherigen Verlauf; mit **Fortsetzen** geht das Gespräch weiter. Unter **Dokumente** lassen sich Dateien erstellen, vorlesen, bearbeiten oder laden. PDFs können nicht direkt geändert werden; stattdessen kann eine neue Fassung erstellt werden.
 
 Auf iPhone/iPad die Mikrofonberechtigung erlauben. Bei „Zum Home-Bildschirm“ die Option **„Als Web-App öffnen“ ausschalten**, sofern verfügbar: Als eigenständige Web-App kann iOS bei jedem Start erneut nach dem Mikrofon fragen.
+
+## Diagnose
+
+In der Verwaltung unter **Diagnose** kann die Betreuungsperson die Aufzeichnung für höchstens 24 Stunden starten, aktualisieren, stoppen und löschen. Sie zeigt technische Zustände, HTTP-Status und Dauer, aber keine Gesprächs- oder Dokumenttexte, Audiodaten oder Schlüssel. Die letzten höchstens 500 Einträge liegen verschlüsselt auf dem Server und werden nach 24 Stunden automatisch bereinigt, spätestens beim nächsten Serverstart. Bestehende verschlüsselte Gesprächsverläufe sind davon getrennt.
 
 ## Entwicklung und Tests
 
