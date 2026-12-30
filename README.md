@@ -2,16 +2,24 @@
 
 Eine selbst gehostete, deutschsprachige Sprach-Web-App für Menschen, die schlecht tippen, zielen, sehen oder hören. Große Flächen führen zu Gesprächen, Dokumenten, Tabellen und Dateien. Antworten werden vorgelesen; die Bedienung ist für iPhone und iPad gedacht.
 
-- Erstellt Word-, PDF-, Excel- und PowerPoint-Dateien und liest vorhandene Dateien vor.
+> **Erste Entwicklungsversion – nicht produktionsreif.** Funktionen, Barrierefreiheit und Sicherheit werden noch erprobt. Insbesondere Aufnahme und Sprachausgabe auf iPhone/iPad sind noch nicht zuverlässig auf echten Geräten nachgewiesen. Nicht für vertrauliche Daten, wichtige Entscheidungen oder als alleinige Hilfe verwenden.
+
+Der technische Versionsstand im Paket ist `0.5.0`; daraus folgt keine stabile oder fertige Veröffentlichung.
+
+## Aktueller Funktionsumfang
+
+- Kann Word-, PDF-, Excel- und PowerPoint-Dateien erstellen und Text aus unterstützten Dateien vorlesen.
 - Nutzt wahlweise Claude oder OpenAI. Die Zugangsschlüssel bleiben am Server.
 - Koppelt Browser mit einem einmaligen QR- oder Eingabecode. Alle gekoppelten Browser verwenden denselben Datenbestand.
-- E-Mail ist optional: Antworten werden erst nach ausdrücklicher Freigabe gesendet. Bei OpenAI-Sprachausgabe ist das Senden gesperrt.
+- Bietet experimentell E-Mail-Antworten an. **Für echte E-Mails derzeit nicht verwenden:** Die Antwortadresse und die Wartezeit haben bekannte Einschränkungen; siehe unten. Bei OpenAI-Sprachausgabe ist das Senden gesperrt.
 
 ## Start und Einrichtung
 
 Voraussetzungen sind Docker mit Compose und ausreichend Speicherplatz für LibreOffice. Die vollständigen Schritte, einschließlich Updates, Sicherung und Wiederherstellung, stehen in der **[Installations- und Einrichtungsanleitung](INSTALLATION.md)**.
 
 ```bash
+git clone https://github.com/bloop16/parlibo.git
+cd parlibo
 test -e .env || cp .env.example .env
 chmod 600 .env
 # .env bearbeiten: ADMIN_PIN, MASTER_KEY und ADMIN_BIND_ADDRESS setzen
@@ -30,9 +38,18 @@ Für die OpenAI-Stimme in der Verwaltung unter **Vorlesen** „OpenAI“ und ein
 
 - **Nicht ungeprüft im Internet veröffentlichen.** Port 8081 niemals im Router oder öffentlichen Reverse Proxy freigeben. Ein anderer Port allein ist keine Firewall; Router, Firewall, Docker-Netzwerke und Reverse Proxy müssen entsprechend abgesichert werden.
 - Eine HTTP-Verbindung verschlüsselt weder PIN noch Passwort. Auch im Heimnetz nur zum Testen verwenden und keine echten Zugangsdaten über unsichere Netze eingeben. Für den Betrieb ist vertrauenswürdiges HTTPS oder ein abgesicherter Tunnel erforderlich.
-- Auf iPhone und iPad funktioniert das Mikrofon nur in einem sicheren Kontext, normalerweise über **HTTPS**. Eine Adresse wie `http://192.168.0.99:8080` genügt dafür nicht.
+- Auf iPhone und iPad funktioniert das Mikrofon nur in einem sicheren Kontext, normalerweise über **HTTPS**. Eine lokale HTTP-Adresse genügt dafür nicht.
 - Gespräche und Einstellungen sind verschlüsselt, erzeugte und hochgeladene Dateien im Datenvolume jedoch nicht. `MASTER_KEY` und Datenvolume getrennt und sicher sichern; ein verlorener Schlüssel macht die verschlüsselten Daten unlesbar.
 - Die Anmeldesperre gilt für alle Administrationsversuche gemeinsam und kann daher auch den rechtmäßigen Administrator vorübergehend aussperren. Für einen öffentlichen Betrieb sind weitere Schutzmaßnahmen und eine Sicherheitsprüfung erforderlich.
+- Das Tageslimit ist kein verlässliches Kostenlimit: Es wird bei einem Neustart zurückgesetzt und erfasst nicht alle externen Anfragen. Ein separates Ausgabenlimit beim Anbieter setzen.
+
+## Bekannte Einschränkungen
+
+- **Sprache:** Aufnahme, Antwort und Tonwiedergabe können insbesondere auf iPhone/iPad noch fehlschlagen. Eine erfolgreiche Simulation ersetzt keinen Test auf dem verwendeten Gerät.
+- **Tabellen:** Fehlende Zahlen und Division durch null können derzeit als `0` erscheinen. Berechnungen und Ergebnisse unbedingt unabhängig prüfen; nicht für wichtige Berechnungen verwenden.
+- **E-Mail:** Eine Antwort kann an eine abweichende `Reply-To`-Adresse gehen; die App warnt davor, erzwingt aber nicht den ursprünglichen Absender. Die acht Sekunden Wartezeit werden nur im Browser und nicht serverseitig durchgesetzt. Postfach für reale Nachrichten nicht einrichten, bis diese Punkte behoben sind.
+- **Dateien:** Gescannte PDFs ohne Textebene können nicht vorgelesen werden. Formatierung und Darstellung hängen vom Dateiformat und den am Server verfügbaren Schriften ab.
+- **KI:** Antworten und erstellte Dokumente können Fehler enthalten. OpenAI-Realtime kann beim Vorlesen vom Text abweichen; Ergebnisse durch eine Person prüfen.
 
 ## Bedienung
 

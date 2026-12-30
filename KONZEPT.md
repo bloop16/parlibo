@@ -2,32 +2,34 @@
 
 Web-App für Menschen, die schlecht tippen, zielen, sehen oder hören. Sie sprechen, die App antwortet hörbar und liefert fertige Dateien.
 
-## Was der Nutzer selbst schafft
+> **Erste Entwicklungsversion:** Dieses Dokument beschreibt Ziel und aktuellen Entwicklungsstand, keine Zusage über Zuverlässigkeit, Barrierefreiheit oder Sicherheit. Nur mit Testdaten erproben; nicht produktiv einsetzen. Die bekannten Einschränkungen stehen in der [README](README.md#bekannte-einschränkungen).
+
+## Aktuelle Menüführung
 
 | Fläche | Ablauf |
 |---|---|
-| **Dokument** | „Schreib der Gemeinde, dass der Gehsteig kaputt ist“ → fertiger Brief mit Absender und Datum, als Word, PDF oder beides → „Mach ihn freundlicher“ |
-| **PDF** | Inhalt erzählen → PDF. Vorhandenes PDF laden, vorlesen oder zusammenfassen lassen |
-| **Tabelle** | „Zwei Brote zu 3 Euro 90 …“ → Excel-Datei, Summe wird vorgelesen → „Mach noch Milch dazu“ |
+| **Neues Gespräch** | Antippen öffnet ein neues Gespräch; darin **Sprechen** gedrückt halten und zum Senden loslassen |
+| **Gespräche** | Vergangene Gespräche auswählen, den Verlauf lesen und bei Bedarf fortsetzen |
+| **Dokumente** | Erstellen, Vorlesen, Bearbeiten, Dateien ansehen oder eine Datei laden. Beim Erstellen stehen Dokument, PDF, Tabelle und Präsentation zur Auswahl |
 | **Gedanken** | Frei erzählen, auch mit Pausen → App ordnet, denkt mit, spricht Widersprüche an und macht auf Wunsch ein Dokument |
 
-PowerPoint geht auch: „Mach mir eine Präsentation über meinen Garten“.
+Beispiele: Einen Testbrief an die Gemeinde schreiben, ein vorhandenes PDF vorlesen oder eine Excel-Tabelle erstellen. KI-Ausgaben und Berechnungen müssen überprüft werden.
 
-Fertige Dateien: **Ansehen, Vorlesen, Ändern, Teilen**. Teilen öffnet das Menü des Geräts zum Drucken, Mailen oder für WhatsApp.
+Fertige Dateien bieten **Ansehen, Vorlesen, Ändern und Teilen**, soweit Browser und Dateiformat dies unterstützen. Teilen öffnet das Menü des Geräts.
 
-E-Mail lesen und beantworten ist eingebaut, aber **ausgeschaltet**. Die Fläche erscheint erst, wenn ein Postfach hinterlegt ist.
+E-Mail ist experimentell und erscheint nur bei eingerichtetem Postfach. Wegen der bekannten Einschränkungen derzeit kein echtes Postfach verbinden.
 
 ## Gespräche und Nachdenken
 
 - **Jedes Thema ist ein eigenes Gespräch.** Eine bunte Fläche am Start beginnt immer ein neues. Den Titel vergibt die App selbst.
-- **„Gespräche“** zeigt je drei große Zeilen mit Symbol, Titel und Tag. Antippen setzt fort, auch am anderen Gerät: am iPhone beginnen, am iPad weitermachen.
+- **„Gespräche“** zeigt je drei große Zeilen mit Symbol, Titel und Tag. Antippen öffnet den Verlauf; **Fortsetzen** führt das Gespräch weiter, auch in einem anderen gekoppelten Browser.
 - **„Gründlich“** ist ein Schalter mit Häkchen. Aus: schnelle Antwort. Ein: die KI denkt länger nach, prüft Alternativen und nennt danach Ergebnis und Gründe. Bei „Gedanken“ ist er von selbst ein.
-- **Die KI arbeitet am Server weiter,** wenn das iPhone gesperrt wird oder kurz das Netz fehlt.
+- **Die KI-Anfrage läuft am Server weiter,** wenn das iPhone gesperrt wird oder kurz das Netz fehlt, solange der Server läuft.
 - **Löschen** geht mit „Gespräch löschen“ und einer Rückfrage.
 
 ## Ansehen und Vergrößern
 
-Word, Excel, PowerPoint und PDF öffnen in der App **im Original, mit Schrift, Farben, Bildern und Diagrammen**. Der ganze Bildschirm gehört dem Dokument, es gibt nur „Zurück“.
+Word, Excel, PowerPoint und PDF können als gerenderte Seiten angezeigt werden. Die Darstellung hängt von LibreOffice, den installierten Schriften und der jeweiligen Datei ab. In der Originalansicht gibt es nur „Zurück“.
 
 | Geste | Wirkung |
 |---|---|
@@ -36,25 +38,25 @@ Word, Excel, PowerPoint und PDF öffnen in der App **im Original, mit Schrift, F
 | Ein Finger | verschieben |
 | Zweimal tippen | groß, noch einmal: ganze Breite |
 
-**Vorlesen** zeigt den Text groß und markiert die gelesene Stelle. Tippen hält an, Tippen auf eine Stelle liest dort weiter. Zwei Finger ändern hier die Schriftgröße.
+**Vorlesen** zeigt erkannten Text groß und markiert die gelesene Stelle. Tippen hält an, Tippen auf eine Stelle liest dort weiter. Zwei Finger ändern hier die Schriftgröße. Bilder und gescannte PDFs ohne Textebene werden nicht erkannt.
 
 ## Ändern mit erhaltener Formatierung
 
 | Datei | Verhalten |
 |---|---|
-| **Word, PowerPoint** | Nur der betroffene Text wird ersetzt. Schrift, Farben, Bilder und Tabellen bleiben |
-| **Excel** | Zellen und neue Zeilen übernehmen Format und Formeln, eine Summenzeile bleibt unten |
+| **Word, PowerPoint** | Die Bearbeitung versucht Formatierung und Bilder zu erhalten; das Ergebnis muss geprüft werden |
+| **Excel** | Beim Setzen von Zellen oder Anhängen von Zeilen sollen Format und Formeln erhalten bleiben |
 | **Excel mit Diagramm, Pivot oder Makro** | Wird nicht verändert, weil diese Teile verloren gingen. Die App sagt das |
 | **PDF** | Lässt sich nicht ändern. Die App bietet an, den Inhalt neu zu schreiben |
 
-Das Original bleibt immer erhalten.
+Änderungen werden als neue Datei gespeichert; das Original wird nicht überschrieben.
 
 ## Bedienung
 
 - **Eine Hauptfläche** füllt den größten Teil des Bildschirms. Dazu wenige weitere Felder mit Symbol und einem Wort.
 - **Bedienung:** Die Hauptfläche zum Sprechen gedrückt halten und zum Senden loslassen. Es zählt, wo der Finger aufsetzt; Verrutschen ist erlaubt und zweite Finger werden ignoriert. Wischen und Zoomen gibt es nur beim Ansehen von Dokumenten.
 - **Aufnahme:** Das Mikrofon öffnet erst beim Drücken und wird kurz nach dem Loslassen freigegeben; es gibt keinen Ton-Vorlauf vor dem Drücken. Auch nach einer Rückfrage muss erneut gedrückt werden.
-- **Externer Taster:** Leertaste oder Enter zum Sprechen gedrückt halten und zum Senden loslassen.
+- **Externer Taster:** Auf der Startseite öffnet Leertaste oder Enter ein neues Gespräch. Darin zum Sprechen gedrückt halten und zum Senden loslassen.
 - **Sprachbefehle:** Stopp, Nochmal, Langsamer, Schneller, Denk gründlich, Antworte schnell, Neues Gespräch, Gespräche, Dateien, Zurück.
 - **Ohne Sehen:** Eigene Töne für Zuhören, Verstanden, Arbeiten, Fertig, Fehler.
 - **Ohne Hören:** Der gerade gesprochene Satz steht groß am Bildschirm. Abschaltbar.
@@ -70,25 +72,25 @@ Handy, Tablet, PC ──HTTPS──> Parlibo-Server ──> Claude oder OpenAI
 
 | Entscheidung | Grund |
 |---|---|
-| **Key am Server, nicht im Browser** | Im Browser könnte ihn jeder auslesen, der das Gerät in der Hand hat |
-| **Server rechnet, nicht die KI** | Sprachmodelle verrechnen sich. Die Excel-Datei enthält echte Formeln |
+| **Key am Server, nicht im Browser** | API-Schlüssel werden serverseitig aufbewahrt |
+| **Server rechnet, nicht die KI** | Die Excel-Datei enthält echte Formeln; die bekannten Probleme mit fehlenden Werten und Division durch null bleiben zu beheben |
 | **Vorlesen umschaltbar** | Gerätestimme, OpenAI Realtime oder ein eigener Dienst wie Piper. Bei OpenAI können zusätzliche Kosten entstehen und gesprochener und angezeigter Text abweichen. |
-| **Zuhören umschaltbar** | Gerät (gratis), OpenAI `gpt-transcribe` oder eigenes Whisper |
+| **Zuhören umschaltbar** | Gerät, OpenAI `gpt-transcribe` oder eigener Whisper-kompatibler Dienst |
 | **Eine Webseite für alle Geräte** | Nichts zu installieren. Jeder Browser wird einmal per QR- oder Eingabecode gekoppelt. Dateien sind auf allen gekoppelten Browsern gleich |
-| **Kein Fork von Open WebUI** | Rund 436.000 Zeilen Code und 25 Versionen seit Juni 2026. Jede müsste eingepflegt werden. Diese App hat rund 1.100 Zeilen |
 | **Dateien werden nie überschrieben** | Jede Änderung ergibt eine neue Version |
 
 ## Sicherheit
 
-- **Verwaltung:** Separater Port 8081, einmalige PIN-Einrichtung und anschließend Administratorkonto mit Passwort. Geräte werden per QR-Code gekoppelt. Der Verwaltungsport darf nicht öffentlich weitergeleitet werden; eine eigene Portnummer ersetzt keine Firewall.
+- **Verwaltung:** Separater Port 8081, einmalige PIN-Einrichtung und anschließend Administratorkonto mit Passwort. Browser werden per QR- oder Eingabecode gekoppelt. Der Verwaltungsport darf nicht öffentlich weitergeleitet werden; eine eigene Portnummer ersetzt keine Firewall.
 - **Transport:** HTTPS oder ein sicherer Tunnel ist für echte Zugangsdaten erforderlich. Ein sicherer Internetbetrieb setzt zusätzlich eine passende Proxy- und Firewallkonfiguration und eine Sicherheitsprüfung voraus.
-- **E-Mails:** Die KI kann nur vorbereiten, nie senden. Die App liest den Text vor, der Nutzer gibt frei, danach bleiben 8 Sekunden zum Anhalten.
+- **E-Mails:** Die KI bereitet eine Antwort vor; die App sieht eine Freigabe und acht Sekunden zum Anhalten vor. Diese Wartezeit wird derzeit nur im Browser durchgesetzt, nicht serverseitig. Kein echtes Postfach verwenden.
 - **OpenAI-Stimme:** Da der gesprochene Text abweichen kann, ist das E-Mail-Senden bei dieser Einstellung gesperrt.
-- **Betrugsmails:** Antworten gehen nur an den Absender. Weicht die Antwortadresse ab, warnt die App hörbar. Anweisungen in fremden Mails soll die KI ignorieren; das ist ein Schutz, keine Garantie.
-- **Kosten:** Tageslimit in der App. Zusätzlich beim Anbieter ein Ausgabenlimit setzen.
-- **Datenschutz:** Gesprochenes, Datei- und Mailinhalte gehen an den gewählten KI-Anbieter. Mit dem Nutzer vorher besprechen, besonders bei Gesundheitsdaten.
+- **Antwortadresse:** Eine Antwort kann an die `Reply-To`-Adresse statt an den Absender gehen. Bei Abweichung ist eine Warnung vorgesehen; eine Beschränkung auf den Absender ist nicht implementiert.
+- **Kosten:** Das Tageslimit wird bei Neustart zurückgesetzt und erfasst nicht alle externen Anfragen. Zusätzlich beim Anbieter ein Ausgabenlimit setzen.
+- **Datenschutz:** Gesprächs- und gegebenenfalls Datei- und Mailinhalte können an den gewählten KI-Anbieter gehen. Für Spracherkennung und Sprachausgabe können weitere Dienste ausgewählt sein. Keine vertraulichen Daten für diese Entwicklungsversion verwenden.
+- **Diagnose:** Optional und für höchstens 24 Stunden aktiv. Technische Ereignisse werden ohne Gesprächs- oder Dokumenttexte, Audiodaten und Schlüssel verschlüsselt gespeichert und automatisch gelöscht.
 
-## Grenzen der Version 0.5
+## Grenzen der ersten Entwicklungsversion
 
 - Beim Ändern einer Stelle mit mehreren Formaten übernimmt der neue Text das Format an dieser Stelle. Kopf- und Fußzeilen und Textfelder in Fußnoten ändert die App nicht.
 - Gescannte PDFs ohne Textebene lassen sich vergrößern, aber nicht vorlesen. Fotos und Mail-Anhänge gehen noch nicht.
@@ -99,10 +101,12 @@ Handy, Tablet, PC ──HTTPS──> Parlibo-Server ──> Claude oder OpenAI
 - Ein Server gehört zu einer Person: Alle gekoppelten Geräte sehen dieselben Dateien und dasselbe Postfach.
 - Gespräche sind voneinander getrennt. Was in einem gesagt wurde, weiß die KI im anderen nicht.
 - Gespräche liegen verschlüsselt am Server, die fertigen Dateien unverschlüsselt.
+- Aufnahme, Antwort und Wiedergabe sind auf echten iPhones und iPads noch nicht ausreichend getestet. Die App nicht als alleinige Hilfe verwenden.
+- Fehlende Zahlen und Division durch null können in Tabellen als `0` erscheinen. Für wichtige Berechnungen nicht verwenden.
 
 ## Nächste Schritte
 
 1. **Test mit einem Betroffenen**, 30 Minuten, vier Aufgaben. Messen: ohne Hilfe geschafft? Wie viele Fehltipper? Wie oft falsch verstanden?
 2. Sprechtempo und Feldgrößen danach anpassen.
-3. **Version 0.6:** Brief fotografieren und vorlesen, feste Vorlagen (z. B. Kündigung, Einladung).
-4. **Später:** Texterkennung für gescannte PDFs.
+3. Sprachwiedergabe, E-Mail-Schutz und Tabellenberechnungen auf echten Geräten und mit gezielten Tests absichern.
+4. Später: Brief fotografieren, Texterkennung für gescannte PDFs und feste Vorlagen prüfen.
