@@ -19,6 +19,7 @@ const T = { listen: () => tone([[520, .12], [780, .16]]), heard: () => tone([[78
 // iPhone: 'playback' spielt auch bei Stummschalter, sperrt aber das Mikrofon. Vor jeder Aufnahme umschalten.
 const session = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch {} };
 function unlock() {
+  $('#audio-error')?.remove();
   AC ||= new (window.AudioContext || window.webkitAudioContext)(); if (AC.state !== 'running') AC.resume().catch(() => {});
   if (!unlock.done) { unlock.done = true; if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } player.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA='; player.play().catch(() => {}); }
 }
@@ -35,16 +36,32 @@ async function playbackLead() {
   await new Promise(resolve => { source.onended = resolve; source.start(); });
   source.disconnect();
 }
-const fetchTts = t => fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: t }) }).then(r => r.ok ? r.blob() : null).catch(() => null);
+async function fetchTts(t) {
+  try {
+    const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: t, tts: S.tts }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); const error = new Error(j.error || 'Die Sprachausgabe ist nicht erreichbar.'); error.status = r.status; throw error; }
+    return { blob: await r.blob() };
+  } catch (error) { return { error }; }
+}
+function speechError(error) {
+  console.error('Sprachausgabe:', error); T.oops(); setPhase('idle');
+  $('#audio-error')?.remove(); const el = document.createElement('div'); el.id = 'audio-error'; el.setAttribute('role', 'alert');
+  el.textContent = error.status === 409 ? error.message : 'Sprachausgabe fehlgeschlagen. Bitte die Betreuungsperson fragen.'; document.body.append(el);
+}
 async function speak(text, { keep = true } = {}) {
   const me = ++run; mute(); if (keep) last = text;
-  session('playback'); if (AC && AC.state !== 'running') AC.resume().catch(() => {}); setPhase('speak'); const list = sentences(text); let next = S.tts === 'custom' ? fetchTts(list[0]) : null;
+  const disclosure = S.tts === 'openai' && !S.voiceDisclosure; if (disclosure) text = 'Meine Stimme ist künstlich erzeugt. ' + text;
+  session('playback'); if (AC && AC.state !== 'running') AC.resume().catch(() => {}); setPhase('speak'); const list = sentences(text); let next = S.tts !== 'device' && list.length ? fetchTts(list[0]) : null;
   try { await playbackLead(); } catch (e) { console.error('Audio-Vorlauf:', e); }
   for (let i = 0; i < list.length; i++) {
     if (me !== run) return false; caption(list[i]);
-    if (S.tts === 'custom') {
-      const b = await next; next = i + 1 < list.length ? fetchTts(list[i + 1]) : null; if (me !== run) return false;
-      if (b) { const url = URL.createObjectURL(b); player.src = url; player.playbackRate = rate; await new Promise(r => { player.onended = player.onerror = r; player.play().catch(r); }); URL.revokeObjectURL(url); } else await sayDevice(list[i]);
+    if (S.tts !== 'device') {
+      const { blob, error } = await next; next = i + 1 < list.length ? fetchTts(list[i + 1]) : null; if (me !== run) return false;
+      if (error) { speechError(error); return false; }
+      const url = URL.createObjectURL(blob); player.src = url; player.playbackRate = rate;
+      try { await new Promise((resolve, reject) => { player.onended = resolve; player.onerror = () => reject(new Error('Audio konnte nicht abgespielt werden.')); player.play().catch(reject); }); }
+      catch (e) { if (me === run) speechError(e); return false; } finally { URL.revokeObjectURL(url); }
+      if (disclosure && i === 0) S.voiceDisclosure = true;
     } else await sayDevice(list[i]);
   }
   if (me !== run) return false; setPhase('idle'); return true;
@@ -298,10 +315,21 @@ addEventListener('pointerup', e => {
   if (now - lastTap < 700) return; lastTap = now; if (reading) stopRead(); else if (s.b) readOn(+s.b.dataset.b); // Vorlesen: Tippen hält an, Tippen auf eine Stelle liest ab dort weiter
 });
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (screen === 'view' && $('#doc')) V.orig ? sharpen() : drawText(); }, 200); });
-async function notPaired() { screen = 'msg'; app.className = 'msg'; app.innerHTML = '<div class="say">Dieses Gerät ist noch nicht eingerichtet.<br>Bitte die Betreuungsperson fragen.</div>'; }
+async function notPaired(error = '') {
+  screen = 'msg'; app.className = 'msg'; app.innerHTML = '<div class="say">Dieser Browser ist noch nicht eingerichtet.<br>Bitte die Betreuungsperson fragen.</div><form id="pair-form"><label for="pair-input">Kopplungscode</label><input id="pair-input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="24" placeholder="aB-12-cD-34-eF-56"><button type="button" data-act="paircode">Verbinden</button><p id="pair-error" role="alert"></p></form>';
+  $('#pair-error').textContent = error;
+  $('#pair-form').onsubmit = e => { e.preventDefault(); pairCode(); };
+  $('#pair-input').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pairCode(); } };
+}
+async function pairCode() {
+  const input = $('#pair-input'), error = $('#pair-error'), button = document.querySelector('[data-act="paircode"]');
+  if (!input || button.disabled) return; button.disabled = true; error.textContent = '';
+  try { await post('/api/pair', { code: input.value }); location.reload(); }
+  catch (e) { error.textContent = e.message; button.disabled = false; }
+}
 
 const acts = {
-  main() { if (phase === 'listen') stopRec?.(false); else if (phase === 'speak') { run++; mute(); setPhase('idle'); } else if (phase === 'idle') listen(); },
+  paircode: pairCode, main() { if (phase === 'listen') stopRec?.(false); else if (phase === 'speak') { run++; mute(); setPhase('idle'); } else if (phase === 'idle') listen(); },
   talk() { open(null, 'free'); listen(); }, home, towork: work, deep() { setDeep(!deep); }, chats() { showChats(); }, morechats() { showChats((page + 1) % Math.ceil(S.chats.length / 3)); },
   delno() { del = null; work(); speak('Gut, es bleibt.', { keep: false }); }, delyes() { const id = del?.id; del = null; home(); post('/api/chat/delete', { id }).then(() => { T.done(); sayDevice('Gelöscht.'); }).catch(fail); }, halt: reject, approve, reject,
   again() { if (phase !== 'think') { stopRec?.(true); speak(last || 'Es gibt noch nichts zum Wiederholen.'); } }, load() { run++; mute(); stopRec?.(true); setPhase('idle'); $('#pick').value = ''; $('#pick').click(); },
@@ -319,7 +347,7 @@ $('#pick').onchange = async e => {
 // ---------- Fehlertolerantes Tippen ----------
 // Zählt, wo der Finger aufsetzt. Verrutschen ist erlaubt, Doppeltipper und zweite Finger werden ignoriert.
 let down = null, lastTap = -1e4;
-function fire(b) { const now = performance.now(); if (now - lastTap < 700) return; lastTap = now; unlock(); const a = b.dataset.act; if (a.startsWith('t:')) start(a.slice(2)); else if (a.startsWith('f:')) fileView(S.all.find(f => f.id === a.slice(2))); else if (a.startsWith('c:')) resume(a.slice(2)); else acts[a]?.(); }
+function fire(b) { const now = performance.now(); if (now - lastTap < 700) return; lastTap = now; const a = b.dataset.act; if (a !== 'paircode') unlock(); if (a.startsWith('t:')) start(a.slice(2)); else if (a.startsWith('f:')) fileView(S.all.find(f => f.id === a.slice(2))); else if (a.startsWith('c:')) resume(a.slice(2)); else acts[a]?.(); }
 addEventListener('pointerdown', e => {
   if (down || !e.isPrimary || e.button !== 0) return;
   const b = e.target.closest?.('button'); if (!b) return;
@@ -351,6 +379,6 @@ addEventListener('pagehide', () => stopRec?.(true));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (phase === 'listen') { run++; stopRec?.(true); setPhase('idle'); } holdKey = null; } else if (AC && AC.state !== 'running') AC.resume().catch(() => {}); });
 
 (async () => {
-  if (/^#[0-9a-f]{32}$/.test(location.hash)) { const code = location.hash.slice(1); history.replaceState(null, '', '/'); try { await post('/api/pair', { code }); } catch (e) { app.className = 'msg'; app.innerHTML = `<div class="say">${esc(e.message)}</div>`; return; } }
+  if (/^#[0-9a-f]{32}$/.test(location.hash)) { const code = location.hash.slice(1); history.replaceState(null, '', '/'); try { await post('/api/pair', { code }); } catch (e) { return notPaired(e.message); } }
   try { S = await api('/api/state'); } catch (e) { if (e.status === 401) return notPaired(); app.className = 'msg'; app.innerHTML = `<div class="say">${esc(e.message)}</div>`; return; }
   document.title = S.app || 'Parlibo'; rate = S.rate; try { rate = +localStorage.rate || S.rate; } catch {} home(); if ('speechSynthesis' in window) speechSynthesis.getVoices(); try { if (navigator.wakeLock) { const w = () => navigator.wakeLock.request('screen').catch(() => {}); w(); document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && w()); } } catch {} })();

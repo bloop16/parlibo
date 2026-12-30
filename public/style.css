@@ -24,6 +24,7 @@ button.down{filter:brightness(.72)}
 small{display:block;font-weight:400;font-size:.72em}.files .row span{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .file{grid-template:auto 1fr 1fr/repeat(6,1fr)}.file .say{grid-column:1/-1;text-align:center;overflow-wrap:anywhere}.file button{grid-column:span 2}.file button:nth-of-type(n+4){grid-column:span 3}
 .msg{place-items:center;text-align:center}
+#pair-form{width:min(100%,36rem);display:grid;gap:12px;font-size:clamp(20px,4vmin,30px)}#pair-form input{width:100%;min-width:0;font:inherit;text-align:center;padding:12px;border:3px solid #fff;border-radius:12px}#pair-form button{min-height:64px;background:var(--yellow)}#pair-error{margin:0;color:#ffb5a6;font-size:.8em}
 #pick{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
 @media (orientation:landscape){.home{grid-template:1fr 1.15fr/repeat(4,1fr)}.home .big{grid-column:span 2}.home .low{flex-direction:column}.home.five{grid-template-columns:repeat(20,1fr)}.home.five button{grid-column:span 4}.home.five .big{grid-column:span 10}.home.five .low{grid-column:span 5}}
 @media (orientation:portrait){.home.five{grid-template:1fr 1fr .7fr 1.25fr .7fr/1fr 1fr}.home.five button:nth-of-type(5){grid-column:1/-1}}
@@ -43,4 +44,5 @@ small{display:block;font-weight:400;font-size:.72em}.files .row span{overflow:hi
 .doc .on{background:var(--head);color:var(--bg);outline:.15em solid var(--head);border-radius:.1em}.doc .on *{color:inherit}.doc .on.li::before{background:var(--bg)}
 .doc.orig{padding:0;background:#333;overflow-wrap:normal}.sheet{width:100%}.sheet img{display:block;width:100%;height:auto;background:#fff;margin:0 0 1.2%;-webkit-user-drag:none}
 .msg svg{width:3em;height:3em;fill:currentColor}
+#audio-error{position:fixed;left:1em;right:1em;bottom:1em;z-index:10;background:#8b0000;color:#fff;padding:1em;border:3px solid #fff;border-radius:12px;font-size:20px;pointer-events:none}
 @media (orientation:landscape) and (max-height:500px){.view{grid-template:minmax(0,1fr)/minmax(0,1fr) 110px}.view>button{height:auto;flex-direction:column}}

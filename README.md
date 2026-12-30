@@ -4,8 +4,8 @@ Eine selbst gehostete, deutschsprachige Sprach-Web-App für Menschen, die schlec
 
 - Erstellt Word-, PDF-, Excel- und PowerPoint-Dateien und liest vorhandene Dateien vor.
 - Nutzt wahlweise Claude oder OpenAI. Die Zugangsschlüssel bleiben am Server.
-- Koppelt Geräte mit einem einmaligen QR-Code. Alle Geräte verwenden denselben Datenbestand.
-- E-Mail ist optional: Antworten werden erst nach ausdrücklicher Freigabe gesendet.
+- Koppelt Browser mit einem einmaligen QR- oder Eingabecode. Alle gekoppelten Browser verwenden denselben Datenbestand.
+- E-Mail ist optional: Antworten werden erst nach ausdrücklicher Freigabe gesendet. Bei OpenAI-Sprachausgabe ist das Senden gesperrt.
 
 ## Start und Einrichtung
 
@@ -23,6 +23,8 @@ Danach die Verwaltungsseite auf **Port 8081** unter `http://<server-ip>:8081/adm
 Parlibo hieß bisher Sprachhelfer. Der bisherige Standard-App-Name wird beim Update einmalig angepasst; individuell eingestellte App-Namen bleiben erhalten. Docker-Dienst und Datenvolume behalten ihre bisherigen technischen Namen.
 
 Bei der ersten Anmeldung mit der Server-PIN wird ein Administratorkonto mit Benutzername oder E-Mail und einem Passwort mit mindestens zwölf Zeichen angelegt. Bestehende Geräte werden dabei abgemeldet und müssen erneut gekoppelt werden. Vorhandene Gespräche und Dateien bleiben erhalten.
+
+Für die OpenAI-Stimme in der Verwaltung unter **Vorlesen** „OpenAI“ und eine Stimme wählen. Das benötigt den OpenAI-API-Schlüssel und verursacht zusätzliche Kosten. Der vorzulesende Text wird an OpenAI gesendet; die künstlich erzeugte Stimme kann vom Text abweichen. Deshalb ist E-Mail-Senden bei dieser Einstellung gesperrt.
 
 ## Wichtige Sicherheitshinweise
 

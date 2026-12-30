@@ -72,9 +72,9 @@ Handy, Tablet, PC ──HTTPS──> Parlibo-Server ──> Claude oder OpenAI
 |---|---|
 | **Key am Server, nicht im Browser** | Im Browser könnte ihn jeder auslesen, der das Gerät in der Hand hat |
 | **Server rechnet, nicht die KI** | Sprachmodelle verrechnen sich. Die Excel-Datei enthält echte Formeln |
-| **Gerätestimme zum Vorlesen** | Kostenlos und ohne Zusatzdienst. OpenAI schaltet `tts-1` und `gpt-4o-mini-tts` am 6.1.2027 ab. Alternative: Piper lokal |
+| **Vorlesen umschaltbar** | Gerätestimme, OpenAI Realtime oder ein eigener Dienst wie Piper. Bei OpenAI können zusätzliche Kosten entstehen und gesprochener und angezeigter Text abweichen. |
 | **Zuhören umschaltbar** | Gerät (gratis), OpenAI `gpt-transcribe` oder eigenes Whisper |
-| **Eine Webseite für alle Geräte** | Nichts zu installieren. Jedes Gerät wird einmal per QR-Code gekoppelt, der Nutzer tippt nie ein Passwort. Dateien sind auf allen Geräten gleich |
+| **Eine Webseite für alle Geräte** | Nichts zu installieren. Jeder Browser wird einmal per QR- oder Eingabecode gekoppelt. Dateien sind auf allen gekoppelten Browsern gleich |
 | **Kein Fork von Open WebUI** | Rund 436.000 Zeilen Code und 25 Versionen seit Juni 2026. Jede müsste eingepflegt werden. Diese App hat rund 1.100 Zeilen |
 | **Dateien werden nie überschrieben** | Jede Änderung ergibt eine neue Version |
 
@@ -83,6 +83,7 @@ Handy, Tablet, PC ──HTTPS──> Parlibo-Server ──> Claude oder OpenAI
 - **Verwaltung:** Separater Port 8081, einmalige PIN-Einrichtung und anschließend Administratorkonto mit Passwort. Geräte werden per QR-Code gekoppelt. Der Verwaltungsport darf nicht öffentlich weitergeleitet werden; eine eigene Portnummer ersetzt keine Firewall.
 - **Transport:** HTTPS oder ein sicherer Tunnel ist für echte Zugangsdaten erforderlich. Ein sicherer Internetbetrieb setzt zusätzlich eine passende Proxy- und Firewallkonfiguration und eine Sicherheitsprüfung voraus.
 - **E-Mails:** Die KI kann nur vorbereiten, nie senden. Die App liest den Text vor, der Nutzer gibt frei, danach bleiben 8 Sekunden zum Anhalten.
+- **OpenAI-Stimme:** Da der gesprochene Text abweichen kann, ist das E-Mail-Senden bei dieser Einstellung gesperrt.
 - **Betrugsmails:** Antworten gehen nur an den Absender. Weicht die Antwortadresse ab, warnt die App hörbar. Anweisungen in fremden Mails soll die KI ignorieren; das ist ein Schutz, keine Garantie.
 - **Kosten:** Tageslimit in der App. Zusätzlich beim Anbieter ein Ausgabenlimit setzen.
 - **Datenschutz:** Gesprochenes, Datei- und Mailinhalte gehen an den gewählten KI-Anbieter. Mit dem Nutzer vorher besprechen, besonders bei Gesundheitsdaten.

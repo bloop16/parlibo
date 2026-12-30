@@ -48,12 +48,18 @@ Die App ist jetzt unter `http://<server-ip>:8080/` erreichbar, die Verwaltung un
 
 1. In der Verwaltung Anbieter, Modell und API-Schlüssel eintragen; **Speichern** und **Verbindung testen** wählen.
 2. Für Briefe Namen und Absender hinterlegen. Optional ein E-Mail-Postfach mit IMAP und SMTP einrichten. OAuth-only-Postfächer werden nicht unterstützt; falls angeboten, ein App-Passwort verwenden.
-3. Bei **Geräte** einen QR-Code erstellen und mit dem iPhone oder iPad scannen. Der Code ist einmalig und 15 Minuten gültig. Für jedes Gerät einen neuen Code erzeugen.
+3. Bei **Geräte** einen Kopplungscode erstellen. Den QR-Code mit dem iPhone oder iPad scannen oder den zwölfstelligen Code auf der App-Seite eingeben. Groß- und Kleinschreibung beachten; Bindestriche dürfen weggelassen werden. Beide Varianten gehören zu derselben Einladung: Sie gilt insgesamt einmal und 15 Minuten.
 4. Bei Bedarf **Alle Geräte abmelden** wählen. Bereits gespeicherte Gespräche und Dateien bleiben erhalten.
 
 Solange `PUBLIC_ORIGIN` leer ist, verwendet der QR-Code die Hostadresse der Verwaltungsseite und den App-Port 8080. Steht dort später eine HTTPS-Adresse, verwendet er diese. Nach Änderungen an `.env` den Container mit `docker compose up -d` neu erstellen.
 
+Die Kopplung gilt für den **jeweiligen Browser**, nicht für das gesamte Gerät. Safari und Edge brauchen daher jeweils eine eigene Einladung. Nach zehn falschen Eingabecodes muss eine Minute gewartet werden; QR-Codes bleiben nutzbar.
+
 Für iPhone/iPad die Mikrofonberechtigung erteilen und HTTPS verwenden. Bei **Teilen > Zum Home-Bildschirm** gegebenenfalls **„Als Web-App öffnen“ ausschalten**. Für längere Spracheingaben kann OpenAI oder ein eigener mehrsprachiger Whisper-Dienst zuverlässiger sein als die geräteeigene Erkennung.
+
+Für **Vorlesen** kann neben der Gerätestimme und einem eigenen Dienst auch OpenAI mit den Stimmen `marin`, `cedar` oder `alloy` gewählt werden. Dafür ist der OpenAI-API-Schlüssel erforderlich. Parlibo verwendet `gpt-realtime-2.1-mini`, nicht die auslaufenden `tts-1`- oder `gpt-4o-mini-tts`-Modelle. Die vorgelesenen Texte werden an OpenAI übertragen; es entstehen zusätzliche Kosten. Die Stimme ist künstlich erzeugt und kann vom Text abweichen, insbesondere beim Vorlesen von Dokumenten. E-Mail-Senden ist deshalb bei OpenAI-Sprachausgabe gesperrt. Ein Wechsel der Sprachausgabe verwirft offene E-Mail-Freigaben.
+
+Nach Änderungen an der Sprachausgabe die App in allen verwendeten Browsern neu laden.
 
 ## 5. Netzwerk und HTTPS
 

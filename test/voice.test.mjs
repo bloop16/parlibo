@@ -86,7 +86,7 @@ test('Eine verspätete Freigabe einer abgebrochenen Aufnahme beendet keine neue 
 });
 
 test('Wiedergabe beginnt mit 200 Millisekunden Stille', async () => {
-  const lead = source.slice(source.indexOf('async function playbackLead()'), source.indexOf('const fetchTts'));
+  const lead = source.slice(source.indexOf('async function playbackLead()'), source.indexOf('async function fetchTts'));
   let frames;
   const context = vm.createContext({
     AC: { state: 'running', sampleRate: 48000, destination: {}, createBuffer: (channels, count) => { frames = count; return {}; }, createBufferSource: () => ({ connect() {}, disconnect() {}, start() { queueMicrotask(() => this.onended()); } }) },
@@ -94,4 +94,35 @@ test('Wiedergabe beginnt mit 200 Millisekunden Stille', async () => {
   vm.runInContext(`${lead}; globalThis.playbackLead = playbackLead;`, context);
   await context.playbackLead();
   assert.equal(frames, 9600);
+});
+
+function speechHarness(fail) {
+  const speech = source.slice(source.indexOf('async function fetchTts'), source.indexOf('// ---------- Gedrückt'));
+  const calls = [], errors = [], captions = [];
+  const player = { pause() {}, play() { queueMicrotask(() => this.onended()); return Promise.resolve(); } };
+  const context = vm.createContext({
+    fetch: async (url, opt) => {
+      calls.push(JSON.parse(opt.body).text);
+      return fail ? { ok: false, json: async () => ({ error: 'Dienst nicht erreichbar' }) } : { ok: true, blob: async () => new Blob(['audio']) };
+    },
+    document: { createElement: () => ({ setAttribute() {} }), body: { append: el => errors.push(el.textContent) } },
+    $: () => null, URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} }, player,
+    S: { tts: 'openai' }, rate: 1, AC: null, run: 0, last: '', mute() {}, session() {}, setPhase() {}, caption: text => captions.push(text),
+    sentences: text => text.match(/[^.]+\./g).map(s => s.trim()), playbackLead: async () => {}, T: { oops() {} }, console,
+  });
+  vm.runInContext(`${speech}; globalThis.speak = speak;`, context);
+  return { context, calls, errors, captions };
+}
+test('OpenAI-Stimme nennt sich KI-Stimme und spielt den angeforderten Text ab', async () => {
+  const { context, calls, captions } = speechHarness(false);
+  assert.equal(await context.speak('Hallo.'), true);
+  assert.deepEqual(calls, ['Meine Stimme ist künstlich erzeugt.', 'Hallo.']);
+  assert.deepEqual(captions, calls);
+  assert.equal(await context.speak('Nochmals.'), true);
+  assert.equal(calls.at(-1), 'Nochmals.');
+});
+test('Fehler bei der OpenAI-Stimme werden sichtbar statt still verschluckt', async () => {
+  const { context, errors } = speechHarness(true);
+  assert.equal(await context.speak('Hallo.'), false);
+  assert.match(errors[0], /Sprachausgabe fehlgeschlagen/);
 });

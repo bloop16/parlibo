@@ -16,7 +16,7 @@ if (PIN.length < 8) {
   if (!fs.existsSync(f)) fs.writeFileSync(f, crypto.randomBytes(6).toString('hex'), { mode: 0o600 });
   PIN = fs.readFileSync(f, 'utf8').trim(); console.log(`Admin-PIN (kein ADMIN_PIN mit mindestens 8 Zeichen gesetzt): siehe ${f}`);
 }
-const admins = new Map(), invites = new Map(); let authBusy = false, usage = { day: '', n: 0 };
+const admins = new Map(), invites = new Map(); let authBusy = false, manualAttempts = [], usage = { day: '', n: 0 };
 const scrypt = promisify(crypto.scrypt), SCRYPT_OPTIONS = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const MIME = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2', svg: 'image/svg+xml', png: 'image/png', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8' };
 const FMIME = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ppt: 'application/vnd.ms-powerpoint', doc: 'application/msword', xls: 'application/vnd.ms-excel', pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv; charset=utf-8', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8' };
@@ -37,6 +37,12 @@ function validAccount(username, password) {
   if (typeof username !== 'string' || username.trim().length < 3 || username.trim().length > 254 || /[\u0000-\u001f\u007f]/.test(username)) throw new Err(400, 'Benutzername oder E-Mail-Adresse muss 3 bis 254 Zeichen lang sein.');
   if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password) > 1024) throw new Err(400, 'Das Passwort muss mindestens 12 Zeichen lang sein.');
 }
+function newPairCode() {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz', groups = [];
+  for (let i = 0; i < 3; i++) groups.push(letters[crypto.randomInt(letters.length)] + letters[crypto.randomInt(letters.length)], String(crypto.randomInt(10)) + String(crypto.randomInt(10)));
+  return groups.join('-');
+}
+function clearInvite(invite) { for (const key of invite.keys) invites.delete(key); }
 function budget() { const d = new Date().toLocaleDateString('sv', { timeZone: 'Europe/Vienna' }); if (usage.day !== d) usage = { day: d, n: 0 }; if (++usage.n > cfg.dailyLimit) throw new Err(429, 'Für heute ist das Limit erreicht. Morgen geht es weiter.'); }
 
 const system = () => `Du bist ein Sprachassistent. Deine Antworten werden laut vorgelesen. ${cfg.userName ? `Der Nutzer heißt ${cfg.userName}. ` : ''}Er kann schlecht tippen und zielen, manche Nutzer sehen oder hören schlecht. Er arbeitet nur mit Sprache.
@@ -109,11 +115,12 @@ function applyCfg(b) {
   for (const k of b.clear || []) if (SECRETS.includes(k)) cfg[k] = '';
   for (const k of ['anthropicModel', 'openaiModel', 'sttUrl', 'sttModel', 'ttsUrl', 'ttsModel', 'ttsVoice', 'appName', 'userName', 'sender', 'place', 'mailUser', 'mailFrom', 'imapHost', 'smtpHost']) if (typeof b[k] === 'string') cfg[k] = b[k].trim().slice(0, 300);
   const pick = (k, l) => { if (l.includes(b[k])) cfg[k] = b[k]; };
-  pick('provider', ['anthropic', 'openai']); pick('stt', ['device', 'openai', 'custom']); pick('tts', ['device', 'custom']);
+  pick('provider', ['anthropic', 'openai']); pick('stt', ['device', 'openai', 'custom']); pick('tts', ['device', 'openai', 'custom']); pick('openaiVoice', ['marin', 'cedar', 'alloy']);
   if (typeof b.captions === 'boolean') cfg.captions = b.captions;
   cfg.silence = num(b.silence, 1, 10, cfg.silence); cfg.rate = num(b.rate, 0.5, 1.6, cfg.rate); cfg.dailyLimit = num(b.dailyLimit, 1, 5000, cfg.dailyLimit);
   cfg.imapPort = num(b.imapPort, 1, 65535, cfg.imapPort); cfg.smtpPort = num(b.smtpPort, 1, 65535, cfg.smtpPort);
   if (cfg.stt === 'openai' && !cfg.openaiKey) throw new Err(400, 'Für die OpenAI-Spracherkennung fehlt der OpenAI-Schlüssel.');
+  if (cfg.tts === 'openai' && !cfg.openaiKey) throw new Err(400, 'Für die OpenAI-Sprachausgabe fehlt der OpenAI-Schlüssel.');
   for (const [m, u, n] of [['stt', 'sttUrl', 'Spracherkennung'], ['tts', 'ttsUrl', 'Sprachausgabe']]) if (cfg[m] === 'custom' && !/^https?:\/\//.test(cfg[u])) throw new Err(400, `Für den eigenen Dienst (${n}) fehlt die Adresse.`);
 }
 const routes = {
@@ -176,21 +183,36 @@ const routes = {
     let gekoppelt = true; try { device(q); } catch { gekoppelt = false; }
     c.devices = cfg.devices.length; send(r, { ...c, adminName: cfg.adminAccount.username, appOrigin: appOrigin(q), gekoppelt, usage: usage.n });
   },
-  'POST /api/admin/config': async (q, r) => { admin(q); const b = await json(q), before = { ...cfg }; try { applyCfg(b); } catch (e) { Object.assign(cfg, before); throw e; } saveCfg(); send(r, { ok: true }); },
+  'POST /api/admin/config': async (q, r) => { admin(q); const b = await json(q), before = { ...cfg }; try { applyCfg(b); } catch (e) { Object.assign(cfg, before); throw e; } saveCfg(); if (before.tts !== cfg.tts) pending.clear(); send(r, { ok: true }); },
   'POST /api/admin/test': async (q, r) => {
     admin(q); const res = {}; const t = async (k, f) => { try { await f(); res[k] = 'OK'; } catch (e) { res[k] = 'Fehler: ' + e.message; } };
     await t(cfg.provider === 'openai' ? 'OpenAI' : 'Claude', async () => { if (!llmReady()) throw new Error('kein Schlüssel hinterlegt'); await llm('Antworte nur mit OK.', [{ role: 'user', text: 'Test' }], []); });
-    if (cfg.tts === 'custom') await t('Sprachausgabe', () => speak('Test'));
+    if (cfg.tts !== 'device') await t('Sprachausgabe', () => { if (cfg.tts === 'openai') budget(); return speak('Test'); });
     if (mailReady()) await t('E-Mail-Empfang', () => mail.latest(1));
     send(r, res);
   },
   'POST /api/admin/pair': async (q, r) => { admin(q); const t = crypto.randomBytes(32).toString('hex'); cfg.devices.push(sha(t)); saveCfg(); setCookie(q, r, 'geraet', t, 34e6); send(r, { ok: true }); },
   // Einmal-Link für ein weiteres Gerät. Der Code steht hinter #, landet also in keinem Server-Log.
   'POST /api/admin/invite': async (q, r) => {
-    admin(q); const t = crypto.randomBytes(16).toString('hex'); invites.set(sha(t), Date.now() + 9e5); const url = `${appOrigin(q)}/#${t}`; send(r, { url, svg: await QR.toString(url, { type: 'svg', margin: 2 }) });
+    admin(q); for (const invite of invites.values()) if (invite.expires < Date.now()) clearInvite(invite);
+    const t = crypto.randomBytes(16).toString('hex'); let code;
+    do { code = newPairCode(); } while (invites.has(sha(code.replaceAll('-', ''))));
+    const keys = [sha(t), sha(code.replaceAll('-', ''))], invite = { keys, expires: Date.now() + 9e5 };
+    for (const key of keys) invites.set(key, invite);
+    const url = `${appOrigin(q)}/#${t}`; send(r, { url, code, svg: await QR.toString(url, { type: 'svg', margin: 2 }) });
   },
   'POST /api/pair': async (q, r) => {
-    const { code } = await json(q), h = sha(String(code || '')), e = invites.get(h); invites.delete(h); if (!e || e < Date.now()) throw new Err(410, 'Dieser Link ist abgelaufen. Bitte einen neuen erstellen.');
+    const { code } = await json(q, 4096), raw = typeof code === 'string' ? code.replace(/[-\s]/g, '') : '', manual = /^(?:[A-Za-z]{2}\d{2}){3}$/.test(raw);
+    if (manual) {
+      manualAttempts = manualAttempts.filter(t => t > Date.now() - 60000);
+      if (manualAttempts.length >= 10) throw new Err(429, 'Zu viele Versuche. Bitte eine Minute warten.');
+    }
+    const e = (/^[0-9a-f]{32}$/.test(raw) || manual) && invites.get(sha(raw));
+    if (!e || e.expires < Date.now()) {
+      if (e) clearInvite(e); if (manual) manualAttempts.push(Date.now());
+      throw new Err(410, 'Dieser Code ist ungültig oder abgelaufen. Bitte einen neuen erstellen.');
+    }
+    clearInvite(e);
     const t = crypto.randomBytes(32).toString('hex'); cfg.devices.push(sha(t)); saveCfg(); setCookie(q, r, 'geraet', t, 34e6); send(r, { ok: true });
   },
   'POST /api/admin/forget': async (q, r) => { admin(q); dropAll(); pending.clear(); send(r, { ok: true }); },
@@ -203,7 +225,7 @@ const routes = {
   'POST /api/chat/think': async (q, r) => { device(q); const b = await json(q), c = getChat(b.id); if (c) { c.think = !!b.think; saveChat(c); } send(r, { ok: true }); },
   'POST /api/chat/delete': async (q, r) => { device(q); const { id } = await json(q); for (const [k, v] of pending) if (v.chat === id) pending.delete(k); dropChat(id); send(r, { ok: true }); },
   'POST /api/stt': async (q, r) => { device(q); if (cfg.stt === 'device') throw new Err(400, 'Spracherkennung läuft am Gerät.'); if (cfg.stt === 'openai') budget(); send(r, { text: await transcribe(await body(q, 24e6), q.headers['content-type'] || 'audio/webm') }); },
-  'POST /api/tts': async (q, r) => { device(q); if (cfg.tts !== 'custom') throw new Err(400, 'Sprachausgabe läuft am Gerät.'); const a = await speak(String((await json(q)).text || '').slice(0, 1000)); r.writeHead(200, { 'content-type': a.type, 'cache-control': 'no-store' }); r.end(a.buf); },
+  'POST /api/tts': async (q, r) => { device(q); const b = await json(q); if (b.tts !== cfg.tts) throw new Err(409, 'Die Sprachausgabe wurde geändert. Bitte die Seite neu laden.'); if (cfg.tts === 'device') throw new Err(400, 'Sprachausgabe läuft am Gerät.'); const text = String(b.text || '').slice(0, 1000); if (!text.trim()) throw new Err(400, 'Text fehlt.'); if (cfg.tts === 'openai') budget(); const a = await speak(text); r.writeHead(200, { 'content-type': a.type, 'cache-control': 'no-store' }); r.end(a.buf); },
   'GET /api/files': async (q, r) => { device(q); send(r, listFiles()); },
   'GET /api/view': async (q, r, u) => {
     device(q); const f = getFile(u.searchParams.get('id')); if (!f) throw new Err(404, 'Datei nicht gefunden.');
@@ -215,7 +237,8 @@ const routes = {
     const f = putFile(path.basename(n, path.extname(n)), ext, await body(q, 15e6)); send(r, { id: f.id, name: f.name, ext });
   },
   'POST /api/confirm': async (q, r) => {
-    const d = device(q), { id, yes } = await json(q), p = pending.get(id); pending.delete(id); // zuerst löschen: nie doppelt senden
+    const d = device(q), { id, yes } = await json(q); if (yes && cfg.tts === 'openai') throw new Err(403, 'E-Mail-Senden ist bei OpenAI-Sprachausgabe gesperrt.');
+    const p = pending.get(id); pending.delete(id); // zuerst löschen: nie doppelt senden
     if (!p || p.device !== d || Date.now() - p.time > 36e5) throw new Err(410, 'Diese Antwort ist abgelaufen. Bitte bereite sie neu vor.');
     const c = getChat(p.chat), note = (t, say) => { if (c) { c.history.push({ role: 'user', text: `[App: ${t}]` }, { role: 'assistant', text: say, calls: [], provider: 'none' }); saveChat(c); } };
     if (!yes) { note('Der Nutzer hat das Senden abgelehnt. Nichts wurde gesendet.', 'In Ordnung, nicht gesendet.'); return send(r, { sent: false }); }
