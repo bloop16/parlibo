@@ -172,7 +172,7 @@ const routes = {
     setCookie(q, r, 'admin_session', '', 0); send(r, { ok: true });
   },
   'GET /api/admin/config': async (q, r) => {
-    admin(q); const c = { ...cfg }; delete c.adminAccount; delete c.loginLock; for (const k of SECRETS) c[k] = cfg[k] ? '…' + cfg[k].slice(-4) : ''; if (c.mailPass) c.mailPass = 'hinterlegt';
+    admin(q); const c = { ...cfg }; delete c.adminAccount; delete c.loginLock; delete c.brandingVersion; for (const k of SECRETS) c[k] = cfg[k] ? '…' + cfg[k].slice(-4) : ''; if (c.mailPass) c.mailPass = 'hinterlegt';
     let gekoppelt = true; try { device(q); } catch { gekoppelt = false; }
     c.devices = cfg.devices.length; send(r, { ...c, adminName: cfg.adminAccount.username, appOrigin: appOrigin(q), gekoppelt, usage: usage.n });
   },
@@ -196,7 +196,7 @@ const routes = {
   'POST /api/admin/forget': async (q, r) => { admin(q); dropAll(); pending.clear(); send(r, { ok: true }); },
   'POST /api/admin/unpair': async (q, r) => { admin(q); cfg.devices = []; invites.clear(); pending.clear(); saveCfg(); send(r, { ok: true }); },
   'GET /api/state': async (q, r) => { device(q); send(r, { ready: llmReady(), mail: mailReady(), stt: cfg.stt, tts: cfg.tts, silence: cfg.silence, rate: cfg.rate, captions: cfg.captions, app: cfg.appName, name: cfg.userName }); },
-  'GET /app.webmanifest': async (q, r) => { const m = JSON.parse(fs.readFileSync(path.join(PUB, 'app.webmanifest'))); m.name = m.short_name = cfg.appName || 'Sprachhelfer'; send(r, m); },
+  'GET /app.webmanifest': async (q, r) => { const m = JSON.parse(fs.readFileSync(path.join(PUB, 'app.webmanifest'))); m.name = m.short_name = cfg.appName || 'Parlibo'; send(r, m); },
   'GET /api/chats': async (q, r) => { device(q); send(r, listChats()); },
   'GET /api/chat': async (q, r, u) => { device(q); const c = getChat(u.searchParams.get('id')); if (!c) throw new Err(404, 'Dieses Gespräch gibt es nicht mehr.'); send(r, view(c)); },
   'POST /api/chat': async (q, r) => { const d = device(q); send(r, view(start(await json(q), d))); },
@@ -253,5 +253,5 @@ const handler = isAdmin => async (q, r) => {
     if (!r.headersSent) send(r, { error: msg }, e instanceof Err ? e.status : 502); else r.end();
   }
 };
-http.createServer(handler(false)).listen(PORT, () => console.log(`Sprachhelfer läuft auf Port ${PORT}`));
+http.createServer(handler(false)).listen(PORT, () => console.log(`Parlibo läuft auf Port ${PORT}`));
 http.createServer(handler(true)).listen(ADMIN_PORT, () => console.log(`Einrichtung läuft auf Port ${ADMIN_PORT}`));

@@ -1,4 +1,4 @@
-# Sprachhelfer
+# Parlibo
 
 Eine selbst gehostete, deutschsprachige Sprach-Web-App für Menschen, die schlecht tippen, zielen, sehen oder hören. Große Flächen führen zu Gesprächen, Dokumenten, Tabellen und Dateien. Antworten werden vorgelesen; die Bedienung ist für iPhone und iPad gedacht.
 
@@ -19,6 +19,8 @@ docker compose up -d --build
 ```
 
 Danach die Verwaltungsseite auf **Port 8081** unter `http://<server-ip>:8081/admin` öffnen. Dafür muss `ADMIN_BIND_ADDRESS` in `.env` auf die lokale IP des Servers gesetzt sein; standardmäßig ist der Port nur direkt am Server erreichbar. Die App selbst läuft auf **Port 8080**.
+
+Parlibo hieß bisher Sprachhelfer. Der bisherige Standard-App-Name wird beim Update einmalig angepasst; individuell eingestellte App-Namen bleiben erhalten. Docker-Dienst und Datenvolume behalten ihre bisherigen technischen Namen.
 
 Bei der ersten Anmeldung mit der Server-PIN wird ein Administratorkonto mit Benutzername oder E-Mail und einem Passwort mit mindestens zwölf Zeichen angelegt. Bestehende Geräte werden dabei abgemeldet und müssen erneut gekoppelt werden. Vorhandene Gespräche und Dateien bleiben erhalten.
 

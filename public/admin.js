@@ -29,7 +29,7 @@ $('#account').onsubmit = safe(async () => {
 });
 F.onsubmit = safe(async () => { await save(); await load(); msg('Gespeichert.'); });
 $('#test').onclick = safe(async () => { await save(); await load(); msg('Teste …'); const r = await api('/api/admin/test', {}); msg(Object.entries(r).map(([k, v]) => `${k}: ${v}`).join('\n')); });
-$('#pair').onclick = safe(async () => { await api('/api/admin/pair', {}); await load(); msg('Gekoppelt. Dieses Gerät öffnet ab jetzt direkt den Sprachhelfer.'); });
+$('#pair').onclick = safe(async () => { await api('/api/admin/pair', {}); await load(); msg('Gekoppelt. Dieses Gerät öffnet ab jetzt direkt Parlibo.'); });
 $('#invite').onclick = safe(async () => { const r = await api('/api/admin/invite', {}); $('#qr').hidden = false; $('#qr img').src = 'data:image/svg+xml,' + encodeURIComponent(r.svg); $('#link').textContent = r.url; msg(''); });
 $('#forget').onclick = safe(async () => { if (!confirm('Alle Gespräche endgültig löschen? Dateien bleiben erhalten.')) return; await api('/api/admin/forget', {}); msg('Alle Gespräche sind gelöscht.'); });
 $('#unpair').onclick = safe(async () => { if (!confirm('Wirklich alle Geräte abmelden?')) return; await api('/api/admin/unpair', {}); await load(); msg('Alle Geräte sind abgemeldet.'); });

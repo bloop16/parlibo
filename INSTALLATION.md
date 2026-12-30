@@ -22,7 +22,7 @@ Eine bereits vorhandene `.env` bleibt dabei erhalten. In `.env` setzen:
 1. `ADMIN_PIN`: eine einmalige Server-PIN mit mindestens acht Zeichen. Sie wird für die erste Einrichtung und gegebenenfalls die lokale Wiederherstellung benötigt.
 2. `MASTER_KEY`: einen zufälligen, dauerhaft unveränderten Schlüssel. Erzeuge ihn z. B. mit `openssl rand -hex 32` und übertrage das Ergebnis in die Datei.
 3. `ADMIN_BIND_ADDRESS`: für den Zugriff im Heimnetz die **lokale IP des Servers** eintragen, z. B. `192.168.0.99`. Der Standard `127.0.0.1` erlaubt den Zugriff nur direkt am Server bzw. über einen SSH-Tunnel.
-4. `PUBLIC_ORIGIN`: zunächst leer lassen. Wenn später eine öffentliche HTTPS-Adresse eingerichtet ist, diese ohne abschließenden Schrägstrich eintragen, z. B. `https://sprachhelfer.example`. Sie wird für App-Links und QR-Codes verwendet.
+4. `PUBLIC_ORIGIN`: zunächst leer lassen. Wenn später eine öffentliche HTTPS-Adresse eingerichtet ist, diese ohne abschließenden Schrägstrich eintragen, z. B. `https://parlibo.example`. Sie wird für App-Links und QR-Codes verwendet.
 
 PIN, Schlüssel und Passwörter nicht weitergeben oder ins Repository einchecken. Insbesondere `MASTER_KEY` nach der Einrichtung nicht ändern. Die Datei `.env` und das Datenvolume sicher und getrennt sichern.
 

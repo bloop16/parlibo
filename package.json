@@ -1,11 +1,11 @@
 {
-  "name": "sprachhelfer",
+  "name": "parlibo",
   "version": "0.5.0",
   "description": "Sprachgesteuerter KI-Helfer mit großen Bedienflächen",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/test.mjs && node --test test/voice.test.mjs"
+    "test": "node test/test.mjs && node --test test/voice.test.mjs test/branding.test.mjs"
   },
   "keywords": [],
   "author": "",

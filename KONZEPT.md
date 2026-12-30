@@ -1,4 +1,4 @@
-# Sprachhelfer – Konzept
+# Parlibo – Konzept
 
 Web-App für Menschen, die schlecht tippen, zielen, sehen oder hören. Sie sprechen, die App antwortet hörbar und liefert fertige Dateien.
 
@@ -62,7 +62,7 @@ Das Original bleibt immer erhalten.
 ## Aufbau
 
 ```
-Handy, Tablet, PC ──HTTPS──> Sprachhelfer-Server ──> Claude oder OpenAI
+Handy, Tablet, PC ──HTTPS──> Parlibo-Server ──> Claude oder OpenAI
   Mikrofon, Vorlesen          API-Key verschlüsselt     (denkt und formuliert)
   große Flächen               Word, PDF, Excel, PowerPoint
                               E-Mail (optional)
